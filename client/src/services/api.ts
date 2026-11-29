@@ -29,18 +29,45 @@ export async function checkApiHealth(): Promise<{ status: string; db: string }> 
   return res.json() as Promise<{ status: string; db: string }>;
 }
 
-export async function registerUser(_payload: RegisterUserRequest): Promise<UserDto> {
-  // TODO (Pair D - Integration):
-  // 1. Send POST '/api/users' with JSON headers and `JSON.stringify(_payload)`
-  // 2. If `!res.ok`, parse the server's error message and throw `new Error(...)`
-  // 3. Return parsed `UserDto`
-  throw new Error('TODO: Implement registerUser -> POST /api/users');
+
+/**
+ * Parses a Fetch API response and throws an Error with the server's message
+ * if the HTTP status indicates failure (non-2xx).
+ */
+async function handleResponse<T>(res: Response): Promise<T> {
+  if (!res.ok) {
+    // Fall back to {} if an error response (e.g., an HTML 502 from a proxy) isn't valid JSON
+    const data = (await res.json().catch(() => ({}))) as {
+      error?: string;
+      message?: string;
+    };
+    throw new Error(
+      data.error || data.message || `Request failed with status ${res.status}`
+    );
+  }
+  return res.json() as Promise<T>;
 }
 
-export async function loginUser(_payload: LoginUserRequest): Promise<UserDto> {
-  // TODO (Pair D - Integration):
-  // 1. Send POST '/api/users/login' with JSON headers and `JSON.stringify(_payload)`
-  // 2. If `!res.ok`, parse the server's error message and throw `new Error(...)`
-  // 3. Return parsed `UserDto`
-  throw new Error('TODO: Implement loginUser -> POST /api/users/login');
+/**
+ * Registers a new user via POST /api/users and returns the created UserDto.
+ */
+export async function registerUser(payload: RegisterUserRequest): Promise<UserDto> {
+  const res = await fetch('/api/users', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return handleResponse<UserDto>(res);
+}
+
+/**
+ * Authenticates an existing user via POST /api/users/login and returns their UserDto.
+ */
+export async function loginUser(payload: LoginUserRequest): Promise<UserDto> {
+  const res = await fetch('/api/users/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return handleResponse<UserDto>(res);
 }
