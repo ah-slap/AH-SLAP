@@ -1,6 +1,6 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import bcrypt from 'bcryptjs';
-import pool from '../db';
+import {pool} from '../db';
 import { UserDto, RegisterUserRequest, LoginUserRequest } from '../types/user';
 
 const router = Router();
