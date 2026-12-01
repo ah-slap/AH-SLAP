@@ -16,6 +16,8 @@ export interface LoginFormValues {
 export type FormErrors<T> = Partial<Record<keyof T, string>>;
 
 const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// Matches Israeli mobile numbers: 05X-XXXXXXX or +972-5X-XXXXXXX (after stripping spaces/hyphens)
+const PhoneRegex = /^(?:\+972|0)5\d{8}$/;
 
 
 //Validation function for register form
@@ -36,6 +38,12 @@ export function validateRegisterForm(values: RegisterFormValues): FormErrors<Reg
     }
     if(values.password !== values.confirmPassword) {
         errors.confirmPassword = 'Passwords do not match';
+    }
+    if (values.phone && values.phone.trim()) {
+        const cleanedPhone = values.phone.replace(/[\s-]/g, '');
+        if (!PhoneRegex.test(cleanedPhone)) {
+            errors.phone = 'Invalid Israeli phone number';
+        }
     }
     return errors;
 }
