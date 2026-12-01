@@ -42,13 +42,14 @@ export default function RegisterPage() {
     setIsSubmitting(true); // disables the form while waiting
 
     try {
-      await registerUser({ // sends the payload
+      const user = await registerUser({ // sends the payload
         fullName: fullName.trim(),
         email: trimmedEmail,
         phone: phone.trim() || undefined,
         password,
       });
-      navigate('/login'); // redirects the user
+      sessionStorage.setItem('currentUser', JSON.stringify(user)); // save logged-in user
+      navigate('/dashboard'); // redirects the user
     } catch (err) {
       const message =
         err instanceof Error ? err.message : 'Registration failed. Please try again.';
