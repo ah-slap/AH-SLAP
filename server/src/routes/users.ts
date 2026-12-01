@@ -1,6 +1,6 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import bcrypt from 'bcryptjs';
-import {pool} from '../db';
+import { pool } from '../db';
 import { UserDto, RegisterUserRequest, LoginUserRequest } from '../types/user';
 
 const router = Router();
@@ -11,8 +11,8 @@ router.post('/', async (req: Request, res: Response, next: NextFunction) => {
     const { fullName, email, phone, password } = req.body as RegisterUserRequest;
 
     // 1. Input validation
-    if (!fullName || !email || !phone || !password) {
-      res.status(400).json({ error: 'All fields (fullName, email, phone, password) are required.' });
+    if (!fullName || !email || !password) {
+      res.status(400).json({ error: 'fullName, email, and password are required.' });
       return;
     }
 
@@ -31,7 +31,7 @@ router.post('/', async (req: Request, res: Response, next: NextFunction) => {
       `INSERT INTO users (full_name, email, phone, password_hash)
        VALUES ($1, $2, $3, $4)
        RETURNING id, full_name AS "fullName", email, phone, created_at AS "createdAt"`,
-      [fullName.trim(), normalizedEmail, phone.trim(), passwordHash]
+      [fullName.trim(), normalizedEmail, phone?.trim() || null, passwordHash]
     );
 
     res.status(201).json(result.rows[0]);
