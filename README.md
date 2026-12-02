@@ -272,6 +272,10 @@ If everything is configured properly, you should receive an `HTTP/1.1 200 OK` re
 You can now open the application in your web browser by navigating to http://[your-server-ip].
 
 
+
+
+
+
 ## The Team
 
 - Tair Kochavi
