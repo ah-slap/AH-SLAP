@@ -68,118 +68,7 @@ sudo npm install -g pm2
 
 Set up a dedicated database user and database for the application.
 
-> **Note:** Replace `## 1. Install System Packages, Node.js, PostgreSQL, Nginx & PM2
-
-Update your system packages and install the required dependencies, including **Node.js 22 LTS** and **PM2** for process management.
-
-```bash
-# Update system packages and install core dependencies
-sudo apt update && sudo apt upgrade -y
-sudo apt install -y git nginx postgresql postgresql-contrib curl ufw
-
-# Install Node.js 22 LTS
-curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
-sudo apt install -y nodejs
-
-# Install PM2 globally
-sudo npm install -g pm2
-```
-
-## 2. Create PostgreSQL User & Database
-
-Set up a dedicated database user and database for the application.
-
-> **Note:** Replace `CHOOSE_STRONG_PASSWORD` with a secure password before running the commands below.
-
-```bash
-sudo -u postgres psql -c "CREATE USER ahslap_user WITH PASSWORD 'CHOOSE_STRONG_PASSWORD';"
-sudo -u postgres psql -c "CREATE DATABASE ahslap_db OWNER ahslap_user;"
-```
-
-> **Note:** These commands might output some warnings, ignore them.
-
-## 3. Set Up Shared Team Directory & Linux Group
-
-Create a shared group and directory structure under `/var/www/ah-slap` with proper permissions (`2775` ensures new files inherit the `ahslap` group).
-
-```bash
-sudo groupadd -f ahslap
-sudo usermod -aG ahslap $USER
-sudo mkdir -p /var/www/ah-slap/html
-sudo chown -R $USER:ahslap /var/www/ah-slap
-sudo chmod -R 2775 /var/www/ah-slap
-```
-
-> **Important:** Log out (`exit`) and SSH back into your server once so the new `ahslap` group membership takes effect.
-
-## 4. Clone Repository, Install Dependencies & Run Initial Deploy
-
-Clone the repository, install required Node.js packages (`express` and `bcryptjs`), configure your environment variables, and run the deployment script.
-
-```bash
-# Clone the repository (replace <your-github-repo-url> with your actual repo URL)
-git clone <your-github-repo-url> /var/www/ah-slap/repo
-cd /var/www/ah-slap/repo
-
-# Install Express and bcryptjs in the server directory
-cd server && npm install express bcryptjs && cd ..
-
-# Copy the example environment file
-cp server/.env.example server/.env
-```
-
-Open `server/.env` in your preferred text editor (e.g., `nano server/.env`) and update the `DATABASE_URL` with the password you set in **Step 2**:
-
-```env
-DATABASE_URL=postgres://ahslap_user:CHOOSE_STRONG_PASSWORD@127.0.0.1:5432/ahslap_db
-```
-
-Make the deployment script executable and run the initial deployment:
-
-```bash
-chmod +x deploy/deploy.sh
-./deploy/deploy.sh main
-```
-
-## 5. Persist PM2 Across Server Reboots
-
-Configure PM2 to automatically restart your application if the server reboots:
-
-```bash
-pm2 save
-pm2 startup
-```
-
-> **Action Required:** Copy and run the single `sudo env PATH=...` command printed in the terminal output by `pm2 startup`.
-
-## 6. Configure Nginx Reverse Proxy & UFW Firewall
-
-Enable the Nginx site configuration for **Ah-Slap!**, test the syntax, and configure the firewall to allow SSH and HTTP traffic.
-
-```bash
-# Link Nginx configuration and disable default site
-sudo cp /var/www/ah-slap/repo/deploy/nginx-ahslap.conf /etc/nginx/sites-available/ahslap
-sudo ln -sf /etc/nginx/sites-available/ahslap /etc/nginx/sites-enabled/ahslap
-sudo rm -f /etc/nginx/sites-enabled/default
-
-# Test configuration and reload Nginx
-sudo nginx -t && sudo systemctl reload nginx
-
-# Enable UFW firewall allowing only SSH (port 22) and HTTP (port 80)
-sudo ufw allow OpenSSH
-sudo ufw allow 'Nginx HTTP'
-sudo ufw --force enable
-```
-
-## 7. Verification
-
-Verify that the API is running and accessible through Nginx:
-
-```bash
-curl -i http://localhost/api/health
-```
-
-If everything is configured properly, you should receive an `HTTP/1.1 200 OK` response.CHOOSE_STRONG_PASSWORD` with a secure password before running the commands below.
+> **Note:** Replace CHOOSE_STRONG_PASSWORD` with a secure password before running the commands below.
 
 ```bash
 sudo -u postgres psql -c "CREATE USER ahslap_user WITH PASSWORD 'CHOOSE_STRONG_PASSWORD';"
@@ -271,9 +160,9 @@ If everything is configured properly, you should receive an `HTTP/1.1 200 OK` re
 
 You can now open the application in your web browser by navigating to http://[your-server-ip].
 
-
-
-
+<br>
+<br>
+<br>
 
 
 ## The Team
