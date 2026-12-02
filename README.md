@@ -1,104 +1,177 @@
-# Ah-Slap! — Community Carpooling Platform (MVP Skeleton)
+# AH-SLAP!
 
-Monorepo skeleton for **Ah-Slap!** (React + TypeScript frontend, Node.js + Express 5 + TypeScript backend, PostgreSQL database).
+**AH-SLAP!** is a community-based carpooling web application designed to connect people living in the same area or belonging to the same community so they can easily offer and request rides.
 
-See [DESIGN.md](./DESIGN.md) for the full architectural explanation, database comparison, Ubuntu faculty server setup guide, and 6-day / 8-person work plan.
+Instead of relying on messy group chats or commercial apps, AH-SLAP! provides a dedicated, volunteer-driven platform for getting from point A to point B - with built-in moderation to keep each community supervised by a specified admin. While the core focus is carpooling, the system is designed with extensibility in mind so other community-based services can be added in the future.
 
----
+## Why AH-SLAP! & Who Is It For?
+
+Finding a ride within a local community (such as neighborhoods, campuses, or regional groups) usually happens in cluttered WhatsApp groups where relevant messages get buried quickly. At the same time, public carpooling platforms often lack trust and accountability.
+
+AH-SLAP! is built for **local communities and their admins** who want:
+- **Relevant matches without the noise:** The server filters ride offers and requests by route and time window, while still letting users choose the ride that fits them best.
+- **A trusted environment:** Communities are closed and moderated. Admins review and approve join requests, monitor ongoing rides, and handle user complaints.
+- **Zero commercial friction:** The platform is non-commercial and volunteer-based. Once a match is made, users receive each other's contact details to coordinate logistics directly off-platform.
+
+## Core Features
+
+- **User Accounts & Community Membership:** Users register with email verification and apply to join specific communities, pending admin approval.
+- **Ride Offers & Requests:** Approved members can post available rides (including route, time, and empty seats) or request a ride they need.
+- **Smart Filtering & Community Feed:** Users can browse active posts filtered by route and time window, and react to or accept relevant rides.
+- **Notifications:** Alerts for both users (ride matches, updates, cancellations) and admins (new join requests, incoming complaints).
+- **Safety & Moderation Tools:** Users can file complaints about rule violations, and admins have a dedicated dashboard to review feedback, monitor active rides, and remove problematic members.
+
+## Tech Stack & Architecture
+
+AH-SLAP! follows a client-server architecture communicating over a REST API:
+
+- **Frontend:** React, TypeScript, Vite, React Router
+- **Backend:** Node.js, Express, TypeScript, `bcryptjs` (password hashing)
+- **Database:** PostgreSQL
+- **Testing:**
+  - Backend: Jest & Supertest
+  - Frontend: Vitest & React Testing Library
+- **DevOps & Deployment:** GitHub Actions (CI pipeline for build and automated tests) and Nginx on Ubuntu Server
 
 ## Project Structure
 
 ```text
-.
-├── .github/workflows/ci.yml   # GitHub Actions CI (Postgres 16 + Server & Client checks)
-├── db/
-│   └── init.sql               # PostgreSQL starter schema & seeded test user
-├── deploy/
-│   ├── nginx-ahslap.conf      # Nginx reverse-proxy config (/ -> static UI, /api/ -> Node)
-│   └── deploy.sh              # One-command Ubuntu server redeploy script
-├── server/                    # Node.js + Express 5 + TypeScript REST API
-│   ├── jest.config.js
-│   ├── package.json
-│   ├── tsconfig.json
-│   ├── .env.example
-│   ├── src/
-│   │   ├── app.ts             # Express app & routes (imported by index.ts and Supertest)
-│   │   ├── index.ts           # HTTP server entrypoint
-│   │   ├── db.ts              # PostgreSQL connection pool
-│   │   ├── routes/users.ts    # Stubs for Task C1 (POST /) & Task C2 (POST /login)
-│   │   ├── scripts/initDb.ts  # Cross-platform SQL schema runner
-│   │   └── types/user.ts      # Standardized camelCase DTO interfaces
-│   └── tests/
-│       └── health.test.ts     # Starter Jest + Supertest integration test
-└── client/                    # React 18 + Vite + TypeScript + Vitest SPA
-    ├── index.html
-    ├── package.json
-    ├── tsconfig.json
-    ├── vite.config.ts         # Proxies /api -> 127.0.0.1:3001 in local dev + Vitest config
-    └── src/
-        ├── App.tsx            # Routes (/login, /register, /dashboard)
-        ├── App.test.tsx       # Starter Vitest + React Testing Library smoke test
-        ├── services/api.ts    # Stubbed fetch wrappers (Task C1 & C2)
-        └── pages/             # LoginPage, RegisterPage, DashboardPage placeholders
+AH-SLAP/
+├── client/          # React + TypeScript frontend (Vite)
+├── server/          # Node.js + Express + TypeScript backend & API tests
 ```
-
----
-
-## Local Development Quickstart
+## How to Set Up Ah-Slap!
 
 ### Prerequisites
-- **Node.js 20 or 22 LTS** (`node -v` and `npm -v`)
-- **PostgreSQL 15+** running locally on port `5432`
 
-### 1. Create Local Database
-In `psql` or pgAdmin, create the local user and database:
-```sql
-CREATE USER ahslap_user WITH PASSWORD 'local_dev_password';
-CREATE DATABASE ahslap_db OWNER ahslap_user;
-```
+* A clean **Ubuntu** server (22.04 LTS recommended - the project was built and tested in 22.04 LTS)
+* A user account with `sudo` privileges
 
-### 2. Start Backend (`server/`)
-```bash
-cd server
-cp .env.example .env
-# Edit .env and set DATABASE_URL=postgres://ahslap_user:local_dev_password@127.0.0.1:5432/ahslap_db
-npm install
-npm run db:init
-npm run dev
-```
-Backend runs at `http://127.0.0.1:3001` (check `http://127.0.0.1:3001/api/health`).
+### 1. Install System Packages, Node.js, PostgreSQL, Nginx & PM2
 
-### 3. Start Frontend (`client/`)
-Open a second terminal:
-```bash
-cd client
-npm install
-npm run dev
-```
-Frontend runs at `http://localhost:5173` and automatically proxies `/api/*` requests to `http://127.0.0.1:3001`.
-
-> **Important Day-1 Step for Pair A:** Once `npm install` finishes in both `server/` and `client/`, commit both generated `package-lock.json` files so GitHub Actions uses deterministic `npm ci` builds.
-
----
-
-## Running Tests & Production Build Checks
+Update your system packages and install the required dependencies.
 
 ```bash
-# Backend (requires PostgreSQL running & DATABASE_URL configured in server/.env)
-cd server
-npm run build
-npm test
+# Update system packages and install core dependencies
+sudo apt update && sudo apt upgrade -y
+sudo apt install -y git nginx postgresql postgresql-contrib curl ufw
 
-# Frontend
-cd ../client
-npm run build
-npm test
+# Install Node.js 22 LTS
+curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+sudo apt install -y nodejs
+
+# Install PM2 globally
+sudo npm install -g pm2
 ```
 
----
+### 2. Create PostgreSQL User & Database
 
-## Git Workflow (Summary)
-- **`main`**: Production-ready code matching the live Ubuntu faculty server.
-- **`develop`**: Daily team integration branch.
-- **`feature/<task>-<topic>`**: Short-lived branches per task (e.g., `feature/c1-register-ui`, `feature/c2-login-api`).
-- Open Pull Requests into `develop`; require **1 teammate review** and a green **CI Build and Test** check before merging.
+Set up a dedicated database user and database for the application.
+
+> **Note:** Replace CHOOSE_STRONG_PASSWORD` with a secure password before running the commands below.
+
+```bash
+sudo -u postgres psql -c "CREATE USER ahslap_user WITH PASSWORD 'CHOOSE_STRONG_PASSWORD';"
+sudo -u postgres psql -c "CREATE DATABASE ahslap_db OWNER ahslap_user;"
+```
+
+### 3. Set Up Shared Team Directory & Linux Group
+
+Create a shared group and directory structure under `/var/www/ah-slap` with proper permissions (`2775` ensures new files inherit the `ahslap` group).
+
+```bash
+sudo groupadd -f ahslap
+sudo usermod -aG ahslap $USER
+sudo mkdir -p /var/www/ah-slap/html
+sudo chown -R $USER:ahslap /var/www/ah-slap
+sudo chmod -R 2775 /var/www/ah-slap
+```
+
+> **Important:** You will now need to log out (`exit`) and SSH back into your server
+
+### 4. Clone Repository, Install Dependencies & Run Initial Deploy
+
+Clone the repository, install required Node.js packages (`express` and `bcryptjs`), configure your environment variables, and run the deployment script.
+
+```bash
+# Clone the repository
+git clone https://github.com/ah-slap/AH-SLAP.git /var/www/ah-slap/repo
+cd /var/www/ah-slap/repo
+
+# Install Express and bcryptjs in the server directory
+cd server && npm install express bcryptjs && cd ..
+
+# Copy the example environment file
+cp server/.env.example server/.env
+```
+
+Open `server/.env` in your preferred text editor (e.g., `nano server/.env`) and update the `DATABASE_URL` with the password you set in **Step 2**:
+
+```env
+DATABASE_URL=postgres://ahslap_user:<THE_PASSWORD_FROM_STEP_2>@127.0.0.1:5432/ahslap_db
+```
+
+Make the deployment script executable and run the initial deployment:
+
+```bash
+chmod +x deploy/deploy.sh
+./deploy/deploy.sh main
+```
+
+### 5. Configure PM2 To Auto-start On Reboot
+
+Configure PM2 to automatically restart your application if the server reboots:
+
+```bash
+pm2 save
+pm2 startup
+```
+
+> **Action Required:** Running these 2 commands should output a command: `sudo env PATH=...`, copy and run it.
+
+### 6. Configure Nginx Reverse Proxy & UFW Firewall
+
+Enable the Nginx site configuration for **Ah-Slap!**, test the syntax, and configure the firewall to allow SSH and HTTP traffic.
+
+```bash
+# Link Nginx configuration and disable default site
+sudo cp /var/www/ah-slap/repo/deploy/nginx-ahslap.conf /etc/nginx/sites-available/ahslap
+sudo ln -sf /etc/nginx/sites-available/ahslap /etc/nginx/sites-enabled/ahslap
+sudo rm -f /etc/nginx/sites-enabled/default
+
+# Test configuration and reload Nginx
+sudo nginx -t && sudo systemctl reload nginx
+
+# Enable UFW firewall allowing only SSH (port 22) and HTTP (port 80)
+sudo ufw allow OpenSSH
+sudo ufw allow 'Nginx HTTP'
+sudo ufw --force enable
+```
+
+### 7. Verification
+
+Verify that the API is running and accessible through Nginx:
+
+```bash
+curl -i http://localhost/api/health
+```
+
+If everything is configured properly, you should receive an `HTTP/1.1 200 OK` response.
+
+You can now open the application in your web browser by navigating to http://[your-server-ip].
+
+<br>
+<br>
+<br>
+
+
+## The Team
+
+- Tair Kochavi
+- Maayan Luzon
+- Itay Richardson
+- Itay Bublil
+- Tamar Abudi
+- Guy Nahum
+- Amit Chayko
+- Yuval Madhala
