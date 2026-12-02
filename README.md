@@ -96,6 +96,8 @@ sudo -u postgres psql -c "CREATE USER ahslap_user WITH PASSWORD 'CHOOSE_STRONG_P
 sudo -u postgres psql -c "CREATE DATABASE ahslap_db OWNER ahslap_user;"
 ```
 
+> **Note:** These commands might output some warnings, ignore them.
+
 ## 3. Set Up Shared Team Directory & Linux Group
 
 Create a shared group and directory structure under `/var/www/ah-slap` with proper permissions (`2775` ensures new files inherit the `ahslap` group).
