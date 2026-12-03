@@ -84,3 +84,11 @@ jobs:
 
       - name: Run frontend tests (Vitest)
         run: npm test
+
+  deploy:
+    needs: [check-server, check-client]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: self-hosted
+    steps:
+      - name: Deploy Ah-Slap! to Ubuntu server
+        run: /var/www/ah-slap/repo/deploy/deploy.sh main
