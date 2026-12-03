@@ -171,7 +171,7 @@ You can now open the application in your web browser by navigating to http://[yo
 - Maayan Luzon
 - Itay Richardson
 - Itay Bublil
-- Tamar Abudi
+- Tamar Abudy
 - Guy Nahum
 - Amit Chayko
 - Yuval Madhala
