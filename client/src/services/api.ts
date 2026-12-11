@@ -7,6 +7,13 @@ export interface UserDto {
   email: string;
   phone: string | null;
   createdAt: string;
+  role: 'admin' | 'user';
+  adminCommunityIds: number[];
+}
+
+export interface AuthResponse {
+  token: string;
+  user: UserDto;
 }
 
 export interface RegisterUserRequest {
@@ -21,6 +28,14 @@ export interface LoginUserRequest {
   password?: string;
 }
 
+/**
+ * Returns the Authorization header for protected API requests if a JWT is stored.
+ */
+export function getAuthHeaders(): Record<string, string> {
+  const token = sessionStorage.getItem('authToken');
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
 export async function checkApiHealth(): Promise<{ status: string; db: string }> {
   const res = await fetch('/api/health');
   if (!res.ok) {
@@ -28,7 +43,6 @@ export async function checkApiHealth(): Promise<{ status: string; db: string }> 
   }
   return res.json() as Promise<{ status: string; db: string }>;
 }
-
 
 /**
  * Parses a Fetch API response and throws an Error with the server's message
@@ -49,7 +63,8 @@ async function handleResponse<T>(res: Response): Promise<T> {
 }
 
 /**
- * Registers a new user via POST /api/users and returns the created UserDto.
+ * Registers a new user via POST /api/users, stores the JWT in sessionStorage,
+ * and returns the created UserDto.
  */
 export async function registerUser(payload: RegisterUserRequest): Promise<UserDto> {
   const res = await fetch('/api/users', {
@@ -57,11 +72,14 @@ export async function registerUser(payload: RegisterUserRequest): Promise<UserDt
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
-  return handleResponse<UserDto>(res);
+  const data = await handleResponse<AuthResponse>(res);
+  sessionStorage.setItem('authToken', data.token);
+  return data.user;
 }
 
 /**
- * Authenticates an existing user via POST /api/users/login and returns their UserDto.
+ * Authenticates an existing user via POST /api/users/login, stores the JWT
+ * in sessionStorage, and returns their UserDto.
  */
 export async function loginUser(payload: LoginUserRequest): Promise<UserDto> {
   const res = await fetch('/api/users/login', {
@@ -69,5 +87,7 @@ export async function loginUser(payload: LoginUserRequest): Promise<UserDto> {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
-  return handleResponse<UserDto>(res);
+  const data = await handleResponse<AuthResponse>(res);
+  sessionStorage.setItem('authToken', data.token);
+  return data.user;
 }
