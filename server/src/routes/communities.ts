@@ -1,6 +1,8 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { pool } from '../db';
 import { CommunityDto, MembershipDto } from '../types/community';
+import { requireAuth } from '../middleware/auth';
+import { requestJoinCommunity } from '../controllers/communitiesJoin';
 
 // Keep imports referenced until Days 3–4 implementations use them
 void pool;
@@ -40,28 +42,7 @@ router.get('/', async (req: Request, res: Response, next: NextFunction) => {
  * Route: POST /api/communities/:id/join
  * Middleware to attach once Pair B merges auth.ts: requireAuth
  */
-router.post('/:id/join', async (req: Request, res: Response, next: NextFunction) => {
-    try {
-        // TODO (Pair A - Day 4):
-        // 1. Parse & validate communityId from req.params.id (return 400/404 if invalid/missing).
-        // 2. Read logged-in userId from req (populated by requireAuth).
-        // 3. Verify the community exists (return 404 if not found).
-        // 4. INSERT into community_memberships (user_id, community_id, role, status)
-        //    VALUES ($1, $2, 'member', 'pending')
-        //    RETURNING id, user_id AS "userId", community_id AS "communityId",
-        //              role, status, created_at AS "createdAt", updated_at AS "updatedAt"
-        //    Catch Postgres unique_violation ('23505') and respond 409 Conflict.
-        // 5. Insert a notification (type = 'join_request', membership_id = newMembership.id)
-        //    for every approved admin of this community.
-        // 6. Respond `201 Created` with the created `MembershipDto`.
-        void req;
-        const _unused: MembershipDto | null = null;
-        void _unused;
-        res.status(501).json({ error: 'TODO: Implement POST /api/communities/:id/join (COM7 - Day 4)' });
-    } catch (err) {
-        next(err);
-    }
-});
+router.post('/:id/join', requireAuth, requestJoinCommunity);
 
 /**
  * Day 6 (COM7 / SEC1): Protected community details route (approved members only)
