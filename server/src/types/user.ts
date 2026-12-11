@@ -6,6 +6,13 @@ export interface UserDto {
   email: string;
   phone: string | null;
   createdAt: string;
+  role: 'user' | 'admin';
+  adminCommunityIds: number[];
+}
+
+export interface AuthResponse {
+  token: string;
+  user: UserDto;
 }
 
 export interface RegisterUserRequest {
