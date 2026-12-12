@@ -2,15 +2,15 @@ import {Response, NextFunction} from 'express';
 import {pool} from '../db';
 import {AuthRequest} from '../middleware/auth';
 import {JoinRequestDto} from '../types/community';
-import { parse } from 'path';
 
 export async function getPendingJoinRequests(req: AuthRequest, res: Response, next: NextFunction): Promise<void> {
     try{
-        //copies the array that requireCommunityAdmin middleware loaded from PostgreSQL onto req
+        //reads the array that requireCommunityAdmin middleware loaded from PostgreSQL onto req
         const adminCommunityIds = req.adminCommunityIds;
         //checks that the user is an admin of at least one community
-        if(!adminCommunityIds || adminCommunityIds.length == 0) {
+        if(!adminCommunityIds || adminCommunityIds.length === 0) {
             res.status(403).json({error: 'Admin access required.'});
+            return;
         }
         let targetCommunityIds: number[] = adminCommunityIds;
         //reads the optional '?communityId=...' query parameter from the URL
@@ -23,7 +23,7 @@ export async function getPendingJoinRequests(req: AuthRequest, res: Response, ne
                 res.status(400).json({error: 'Invalid communityId query parameter.'});
                 return;
             }
-            //checks if parsedId is inside the admin's allowed list (block admin from one community from looking into another community)
+            //checks if parseId is inside the admin's allowed list (blocks admin from one community from looking into another community)
             if(!adminCommunityIds.includes(parseId)) {
                 res.status(403).json({error: 'You are not an admin of this community.'});
                 return;
@@ -36,10 +36,10 @@ export async function getPendingJoinRequests(req: AuthRequest, res: Response, ne
 
         const rawSearch = typeof req.query.search == 'string' ? req.query.search.trim() : '';
         //only adds search filter if the user typed actual non-space characters
-        if(rawSearch.lenght > 0) {
-            params.push('%${rawSearch}');
+        if(rawSearch.length > 0) {
+            params.push(`%${rawSearch}%`);
             const searchParamIndex = params.length;
-            //appends case sensitive clause accorss aplicant name, applicant email and community name
+            //appends case insensitive clause accorss aplicant name, applicant email and community name
             whereClause += ` AND (u.full_name ILIKE $${searchParamIndex}
                             OR u.email ILIKE $${searchParamIndex}
                             OR c.name ILIKE $${searchParamIndex})`;
@@ -50,7 +50,7 @@ export async function getPendingJoinRequests(req: AuthRequest, res: Response, ne
                                                         cm.status, cm.created_at AS "createdAt"
                                                         FROM community_memberships cm
                                                         JOIN users u ON u.id = cm.user_id
-                                                        JOIN comunities c ON c.id = cm.user_id
+                                                        JOIN communities c ON c.id = cm.community_id
                                                         WHERE ${whereClause}
                                                         ORDER BY cm.created_at DESC`, params);
         //sends status 200 - OK, with the array of the matching JoinRequestDto 
