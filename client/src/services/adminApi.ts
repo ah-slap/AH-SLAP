@@ -10,6 +10,30 @@ export interface PendingJoinRequest {
   createdAt: string;
 }
 
+interface RawJoinRequest {
+  id: number;
+  userId: number;
+  applicantName?: string;
+  fullName?: string;
+  applicantEmail?: string;
+  email?: string;
+  communityId: number;
+  communityName?: string;
+  createdAt: string;
+}
+
+function normalizeJoinRequest(row: RawJoinRequest): PendingJoinRequest {
+  return {
+    id: row.id,
+    userId: row.userId,
+    applicantName: row.applicantName ?? row.fullName ?? '',
+    applicantEmail: row.applicantEmail ?? row.email ?? '',
+    communityId: row.communityId,
+    communityName: row.communityName ?? '',
+    createdAt: row.createdAt,
+  };
+}
+
 export async function fetchPendingJoinRequests(
   search?: string,
   communityId?: number
@@ -35,13 +59,13 @@ export async function fetchPendingJoinRequests(
   }
 
   const data = await response.json();
-  if (Array.isArray(data)) {
-    return data;
-  }
-  if (data && Array.isArray(data.requests)) {
-    return data.requests;
-  }
-  return [];
+  const rows: RawJoinRequest[] = Array.isArray(data)
+    ? data
+    : data && Array.isArray(data.requests)
+      ? data.requests
+      : [];
+
+  return rows.map(normalizeJoinRequest);
 }
 
 export async function decideJoinRequest(
