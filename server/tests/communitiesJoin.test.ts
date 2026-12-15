@@ -95,6 +95,61 @@ describe('POST /api/communities/:id/join (COM7)', () => {
       .set('Authorization', `Bearer ${authToken}`);
 
     expect(res.status).toBe(409);
+    expect(res.body.error).toBe(
+      'You already have a pending request to join this community.'
+    );
+  });
+
+  it('allows a declined user to re-apply, resetting status to pending and re-notifying Test Admin', async () => {
+    // Arrange: simulate Test Admin declining the user and marking the old alert as read
+    await pool.query(
+      `UPDATE community_memberships SET status = 'declined' WHERE id = $1`,
+      [createdMembershipId]
+    );
+    await pool.query(
+      `UPDATE notifications SET is_read = TRUE WHERE membership_id = $1 AND type = 'join_request'`,
+      [createdMembershipId]
+    );
+
+    // Act: declined user submits a join request again
+    const res = await request(app)
+      .post(`/api/communities/${comAId}/join`)
+      .set('Authorization', `Bearer ${authToken}`);
+
+    // Assert HTTP: 201 Created, same membership row ID, status reset to 'pending'
+    expect(res.status).toBe(201);
+    expect(res.body.id).toBe(createdMembershipId);
+    expect(res.body.status).toBe('pending');
+
+    // Assert DB: Test Admin received a fresh unread join_request notification
+    const unreadNotifRes = await pool.query<{ id: number }>(
+      `SELECT n.id
+       FROM notifications n
+       JOIN users u ON u.id = n.user_id
+       WHERE u.email = 'testa@campus.technion.ac.il'
+         AND n.membership_id = $1
+         AND n.type = 'join_request'
+         AND n.is_read = FALSE`,
+      [createdMembershipId]
+    );
+    expect(unreadNotifRes.rows.length).toBe(1);
+  });
+
+  it('returns 409 Conflict when an already approved member tries to join again', async () => {
+    // Arrange: simulate the user being an approved member of com_a
+    await pool.query(
+      `UPDATE community_memberships SET status = 'approved' WHERE id = $1`,
+      [createdMembershipId]
+    );
+
+    // Act: approved member tries to join again
+    const res = await request(app)
+      .post(`/api/communities/${comAId}/join`)
+      .set('Authorization', `Bearer ${authToken}`);
+
+    // Assert: blocked with 409 and member-specific message
+    expect(res.status).toBe(409);
+    expect(res.body.error).toBe('You are already a member of this community.');
   });
 
   it('returns 400 for a non-integer community ID', async () => {
