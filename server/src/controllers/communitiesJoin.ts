@@ -46,12 +46,18 @@ export async function requestJoinCommunity(
     );
     const fullName = userResult.rows[0]?.full_name ?? 'A user';
 
-    // 5. Insert the pending membership row
-    let newMembership: MembershipDto;
+    // 5. Upsert the pending membership row (allows 'declined' users to re-apply)
+    const client = await pool.connect();
     try {
-      const insertResult = await pool.query<MembershipDto>(
+      await client.query('BEGIN');
+      const insertResult = await client.query<MembershipDto>(
         `INSERT INTO community_memberships (user_id, community_id, role, status)
          VALUES ($1, $2, 'member', 'pending')
+         ON CONFLICT (user_id, community_id)
+         DO UPDATE
+           SET status = 'pending',
+               updated_at = CURRENT_TIMESTAMP
+         WHERE community_memberships.status = 'declined'
          RETURNING
            id,
            user_id AS "userId",
@@ -62,37 +68,54 @@ export async function requestJoinCommunity(
            updated_at AS "updatedAt"`,
         [userId, communityId]
       );
-      newMembership = insertResult.rows[0];
-    } catch (err: unknown) {
-      // Postgres error code '23505' = unique_violation (duplicate user_id + community_id)
-      const pgErr = err as { code?: string };
-      if (pgErr?.code === '23505') {
-        res.status(409).json({
-          error: 'You have already requested to join this community.',
-        });
+
+      if (insertResult.rows.length === 0) {
+        const existingResult = await client.query<{ status: string }>(
+          'SELECT status FROM community_memberships WHERE user_id = $1 AND community_id = $2',
+          [userId, communityId]
+        ); // finding the line from the desire community 
+        const existingStatus = existingResult.rows[0]?.status; // what is the status there
+        await client.query('ROLLBACK');
+
+        const errorMessage =
+          existingStatus === 'approved'
+            ? 'You are already a member of this community.'
+            : 'You already have a pending request to join this community.';
+
+        res.status(409).json({ error: errorMessage });
         return;
       }
+      const newMembership = insertResult.rows[0];
+
+      // 6. Notify all approved admins of this community
+      const notificationMessage = `${fullName} requested to join ${communityName}`;
+      await client.query(
+        `INSERT INTO notifications (user_id, membership_id, type, message)
+         SELECT
+           cm.user_id,
+           $1,
+           'join_request',
+           $2
+         FROM community_memberships cm
+         WHERE cm.community_id = $3
+           AND cm.role = 'admin'
+           AND cm.status = 'approved'`,
+        [newMembership.id, notificationMessage, communityId]
+      );
+
+      // 7. Commit both queries together and return 201 Created
+      await client.query('COMMIT');
+      res.status(201).json(newMembership);
+    } catch (err: unknown) {
+      try {
+        await client.query('ROLLBACK');
+      } catch {
+        // Ignore rollback error if connection was already closed
+      }
       throw err;
+    } finally {
+      client.release();
     }
-
-    // 6. Notify all approved admins of this community
-    const notificationMessage = `${fullName} requested to join ${communityName}`;
-    await pool.query(
-      `INSERT INTO notifications (user_id, membership_id, type, message)
-       SELECT
-         cm.user_id,
-         $1,
-         'join_request',
-         $2
-       FROM community_memberships cm
-       WHERE cm.community_id = $3
-         AND cm.role = 'admin'
-         AND cm.status = 'approved'`,
-      [newMembership.id, notificationMessage, communityId]
-    );
-
-    // 7. Return 201 Created with the MembershipDto
-    res.status(201).json(newMembership);
   } catch (err) {
     next(err);
   }
