@@ -98,13 +98,14 @@ export async function requireCommunityAdmin(
 
     req.adminCommunityIds = adminCommunityIds;
 
-    // If ?communityId= is provided in the query string, verify the user administers it
+    // If ?communityId= is provided in the query string, validate it and verify admin access
     if (req.query.communityId !== undefined && req.query.communityId !== '') {
       const requestedCommunityId = Number(req.query.communityId);
-      if (
-        !Number.isInteger(requestedCommunityId) ||
-        !adminCommunityIds.includes(requestedCommunityId)
-      ) {
+      if (!Number.isInteger(requestedCommunityId) || requestedCommunityId <= 0) {
+        res.status(400).json({ error: 'Invalid communityId.' });
+        return;
+      }
+      if (!adminCommunityIds.includes(requestedCommunityId)) {
         res.status(403).json({ error: 'You are not an admin of this community.' });
         return;
       }
