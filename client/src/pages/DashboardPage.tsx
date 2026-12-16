@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import type { UserDto } from '../services/api';
+import CommunitiesList from '../components/CommunitiesList';
+import NotificationsPanel from '../components/NotificationsPanel';
 
 function readStoredUser(): UserDto | null {
   const raw = sessionStorage.getItem('currentUser');
@@ -28,8 +30,8 @@ export default function DashboardPage() {
 
   return (
     <main className="auth-container">
-      <div className="auth-card">
-        <h1>{user ? `Welcome, ${user.fullName}!` : 'Welcome!'}</h1>
+      <div className="auth-card dashboard-card">
+        <h1>{`Welcome, ${user.fullName}!`}</h1>
         <p>Ah-Slap! — Communities Dashboard</p>
 
         {user.role === 'admin' && (
@@ -44,12 +46,11 @@ export default function DashboardPage() {
           </div>
         )}
 
+        <NotificationsPanel />
+
         <section aria-labelledby="communities-heading">
           <h2 id="communities-heading">Your Carpooling Communities</h2>
-          <p>
-            You haven&apos;t joined any communities yet. Community browsing and ride
-            matching will appear here soon.
-          </p>
+          <CommunitiesList />
         </section>
 
         <button
