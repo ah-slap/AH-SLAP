@@ -17,10 +17,16 @@ function readStoredUser(): UserDto | null {
 export default function DashboardPage() {
   const navigate = useNavigate();
 
-  const [user] = useState<UserDto | null>(readStoredUser);
+  const [user, setUser] = useState<UserDto | null>(readStoredUser);
   if (!user) {
     return <Navigate to="/login" replace />;
   }
+
+  const handleUserUpdated = (updatedUser: UserDto | null) => {
+    if (updatedUser) {
+      setUser(updatedUser);
+    }
+  };
 
   const handleLogout = () => {
     sessionStorage.removeItem('currentUser');
@@ -50,7 +56,7 @@ export default function DashboardPage() {
 
         <section aria-labelledby="communities-heading">
           <h2 id="communities-heading">Your Carpooling Communities</h2>
-          <CommunitiesList />
+          <CommunitiesList onUserUpdated={handleUserUpdated} />
         </section>
 
         <button
