@@ -83,3 +83,106 @@ SELECT u.id, c.id, 'admin', 'approved'
 FROM users u, communities c
 WHERE u.email = 'testa@campus.technion.ac.il' AND c.name = 'com_a'
 ON CONFLICT (user_id, community_id) DO NOTHING;
+
+
+CREATE TABLE IF NOT EXISTS ride_posts (
+    id SERIAL PRIMARY KEY,
+    community_id INTEGER NOT NULL REFERENCES communities(id) ON DELETE CASCADE,
+    author_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    post_type VARCHAR(20) NOT NULL CHECK (post_type IN ('request', 'offer')),
+    origin VARCHAR(255) NOT NULL,
+    destination VARCHAR(255) NOT NULL,
+    departure_time TIMESTAMPTZ NOT NULL,
+    seats_total INTEGER NOT NULL DEFAULT 1 CHECK (seats_total >= 1),
+    seats_available INTEGER NOT NULL DEFAULT 1 CHECK (seats_available >= 0 AND seats_available <= seats_total),
+    status VARCHAR(20) NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'matched', 'cancelled')),
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS ride_responses (
+    id SERIAL PRIMARY KEY,
+    post_id INTEGER NOT NULL REFERENCES ride_posts(id) ON DELETE CASCADE,
+    responder_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    status VARCHAR(20) NOT NULL DEFAULT 'accepted' CHECK (status IN ('accepted', 'cancelled')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (post_id, responder_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_ride_posts_community_departure
+    ON ride_posts (community_id, departure_time);
+
+CREATE INDEX IF NOT EXISTS idx_ride_responses_post_id
+    ON ride_responses (post_id);
+
+-- Pre-seeded ride offer in com_a (idempotent)
+INSERT INTO ride_posts (
+    community_id,
+    author_id,
+    post_type,
+    origin,
+    destination,
+    departure_time,
+    seats_total,
+    seats_available,
+    status,
+    notes
+)
+SELECT
+    c.id,
+    u.id,
+    'offer',
+    'Technion Main Gate',
+    'Tel Aviv Savidor Center',
+    CURRENT_TIMESTAMP + INTERVAL '2 days',
+    3,
+    3,
+    'open',
+    'Leaving right after morning lecture'
+FROM communities c, users u
+WHERE c.name = 'com_a'
+  AND u.email = 'testa@campus.technion.ac.il'
+  AND NOT EXISTS (
+      SELECT 1
+      FROM ride_posts rp
+      WHERE rp.community_id = c.id
+        AND rp.author_id = u.id
+        AND rp.origin = 'Technion Main Gate'
+        AND rp.destination = 'Tel Aviv Savidor Center'
+  );
+
+-- Pre-seeded ride request in com_a (idempotent)
+INSERT INTO ride_posts (
+    community_id,
+    author_id,
+    post_type,
+    origin,
+    destination,
+    departure_time,
+    seats_total,
+    seats_available,
+    status,
+    notes
+)
+SELECT
+    c.id,
+    u.id,
+    'request',
+    'Hof HaCarmel Station',
+    'Technion Taub Building',
+    CURRENT_TIMESTAMP + INTERVAL '3 days',
+    1,
+    1,
+    'open',
+    'Flexible by 15 minutes'
+FROM communities c, users u
+WHERE c.name = 'com_a'
+  AND u.email = 'testa@campus.technion.ac.il'
+  AND NOT EXISTS (
+      SELECT 1
+      FROM ride_posts rp
+      WHERE rp.community_id = c.id
+        AND rp.author_id = u.id
+        AND rp.origin = 'Hof HaCarmel Station'
+        AND rp.destination = 'Technion Taub Building'
+  );

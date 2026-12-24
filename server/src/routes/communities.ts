@@ -3,6 +3,7 @@ import { requireAuth } from '../middleware/auth';
 import { requireApprovedMember } from '../middleware/membership';
 import { listCommunities, getCommunityDetails } from '../controllers/communitiesRead';
 import { requestJoinCommunity } from '../controllers/communitiesJoin';
+import ridesRouter from './rides';
 
 const router = Router();
 
@@ -17,6 +18,12 @@ router.get('/', requireAuth, listCommunities);
  * Route: POST /api/communities/:id/join
  */
 router.post('/:id/join', requireAuth, requestJoinCommunity);
+
+/**
+ * US 7–11: Community rides sub-router (mounted behind requireAuth + requireApprovedMember)
+ * Base route: /api/communities/:id/rides
+ */
+router.use('/:id/rides', ridesRouter);
 
 /**
  * COM7 / SEC1: Protected community details route (approved members only)
