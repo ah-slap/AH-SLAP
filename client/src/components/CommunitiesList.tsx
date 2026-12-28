@@ -1,10 +1,18 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
+import { Link, useInRouterContext } from 'react-router-dom';
+import type { UserDto } from '../services/api';
 import {
   fetchCommunities,
+  leaveCommunity,
   requestJoinCommunity,
   type CommunityDto,
   type MembershipStatus,
 } from '../services/communitiesApi';
+import CreateCommunityModal from './CreateCommunityModal';
+
+export interface CommunitiesListProps {
+  onUserUpdated?: (user: UserDto | null) => void;
+}
 
 const STATUS_LABELS: Record<MembershipStatus, string> = {
   none: 'Not Joined',
@@ -13,11 +21,75 @@ const STATUS_LABELS: Record<MembershipStatus, string> = {
   declined: 'Declined',
 };
 
-export default function CommunitiesList() {
+function updateStoredUserAfterLeave(
+  communityId: number,
+  responseRole?: 'admin' | 'user',
+  responseAdminIds?: number[]
+): UserDto | null {
+  const raw = sessionStorage.getItem('currentUser');
+  if (!raw) return null;
+
+  try {
+    const current = JSON.parse(raw) as UserDto;
+    const existingIds = Array.isArray(current.adminCommunityIds)
+      ? current.adminCommunityIds
+      : [];
+    const nextAdminIds = Array.isArray(responseAdminIds)
+      ? responseAdminIds
+      : existingIds.filter((id) => id !== communityId);
+
+    const nextRole: 'admin' | 'user' =
+      responseRole ?? (nextAdminIds.length > 0 ? 'admin' : 'user');
+
+    const updated: UserDto = {
+      ...current,
+      role: nextRole,
+      adminCommunityIds: nextAdminIds,
+    };
+
+    sessionStorage.setItem('currentUser', JSON.stringify(updated));
+    return updated;
+  } catch {
+    return null;
+  }
+}
+
+function EnterCommunityLink({ communityId }: { communityId: number }) {
+  const inRouter = useInRouterContext();
+  const target = `/communities/${communityId}`;
+  const linkStyle: CSSProperties = {
+    display: 'inline-block',
+    width: 'auto',
+    marginTop: 0,
+    textDecoration: 'none',
+    textAlign: 'center',
+  };
+
+  if (inRouter) {
+    return (
+      <Link to={target} className="primary-btn" style={linkStyle}>
+        Enter Community
+      </Link>
+    );
+  }
+
+  return (
+    <a href={target} className="primary-btn" style={linkStyle}>
+      Enter Community
+    </a>
+  );
+}
+
+export default function CommunitiesList({
+  onUserUpdated,
+}: CommunitiesListProps = {}) {
   const [communities, setCommunities] = useState<CommunityDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [joiningId, setJoiningId] = useState<number | null>(null);
+  const [confirmingLeaveId, setConfirmingLeaveId] = useState<number | null>(null);
+  const [leavingId, setLeavingId] = useState<number | null>(null);
+  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -70,12 +142,73 @@ export default function CommunitiesList() {
     }
   };
 
+  const handleLeave = async (communityId: number) => {
+    setLeavingId(communityId);
+    setError(null);
+    try {
+      const result = await leaveCommunity(communityId);
+      setCommunities((prev) =>
+        prev.map((c) =>
+          c.id === communityId
+            ? {
+                ...c,
+                membershipStatus: 'none',
+                membershipRole: null,
+              }
+            : c
+        )
+      );
+      const updatedUser = updateStoredUserAfterLeave(
+        communityId,
+        result?.role,
+        result?.adminCommunityIds
+      );
+      onUserUpdated?.(updatedUser);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to leave community.');
+    } finally {
+      setLeavingId(null);
+      setConfirmingLeaveId(null);
+    }
+  };
+
+  const handleCommunityCreated = (
+    createdCommunity: CommunityDto,
+    updatedUser: UserDto | null
+  ) => {
+    setError(null);
+    setCommunities((prev) => {
+      if (prev.some((c) => c.id === createdCommunity.id)) {
+        return prev;
+      }
+      return [...prev, createdCommunity];
+    });
+    onUserUpdated?.(updatedUser);
+  };
+
   if (loading) {
     return <p>Loading communities...</p>;
   }
 
   return (
     <div className="communities-wrapper">
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'flex-end',
+          marginBottom: '0.75rem',
+        }}
+      >
+        <button
+          type="button"
+          className="primary-btn"
+          style={{ width: 'auto', marginTop: 0 }}
+          onClick={() => setIsCreateModalOpen(true)}
+        >
+          Create Community
+        </button>
+      </div>
+
       {error && (
         <div role="alert" className="error-banner">
           {error}
@@ -89,6 +222,8 @@ export default function CommunitiesList() {
           {communities.map((community) => {
             const isApproved = community.membershipStatus === 'approved';
             const isJoining = joiningId === community.id;
+            const isLeaving = leavingId === community.id;
+            const isConfirmingLeave = confirmingLeaveId === community.id;
 
             return (
               <li key={community.id} className="community-card">
@@ -131,22 +266,95 @@ export default function CommunitiesList() {
                 )}
 
                 {community.membershipStatus === 'declined' && (
-                  <div className="locked-state">
-                    Your join request was declined. Access to this community&apos;s services
-                    is locked.
-                  </div>
+                  <>
+                    <div className="locked-state">
+                      Your join request was declined. Access to this community&apos;s services
+                      is locked.
+                    </div>
+                    <button
+                      type="button"
+                      className="primary-btn"
+                      disabled={isJoining}
+                      onClick={() => void handleJoin(community.id)}
+                    >
+                      {isJoining ? 'Reapplying...' : 'Reapply'}
+                    </button>
+                  </>
                 )}
 
                 {isApproved && (
-                  <div className="unlocked-state">
-                    Access granted — you are an approved member of this community.
-                  </div>
+                  <>
+                    <div className="unlocked-state">
+                      Access granted — you are an approved member of this community.
+                    </div>
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '0.75rem',
+                        marginTop: '0.75rem',
+                      }}
+                    >
+                      <EnterCommunityLink communityId={community.id} />
+
+                      {isConfirmingLeave ? (
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '0.5rem',
+                            flexWrap: 'wrap',
+                          }}
+                        >
+                          <span style={{ fontSize: '0.85rem', color: '#475569' }}>
+                            Leave this community?
+                          </span>
+                          <button
+                            type="button"
+                            className="secondary-btn"
+                            disabled={isLeaving}
+                            onClick={() => void handleLeave(community.id)}
+                          >
+                            {isLeaving ? 'Leaving...' : 'Confirm Leave'}
+                          </button>
+                          <button
+                            type="button"
+                            className="secondary-btn"
+                            disabled={isLeaving}
+                            onClick={() => setConfirmingLeaveId(null)}
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          className="secondary-btn"
+                          disabled={isLeaving}
+                          onClick={() => {
+                            setError(null);
+                            setConfirmingLeaveId(community.id);
+                          }}
+                        >
+                          Leave
+                        </button>
+                      )}
+                    </div>
+                  </>
                 )}
               </li>
             );
           })}
         </ul>
       )}
+
+      <CreateCommunityModal
+        isOpen={isCreateModalOpen}
+        onClose={() => setIsCreateModalOpen(false)}
+        onCreated={handleCommunityCreated}
+      />
     </div>
   );
 }
