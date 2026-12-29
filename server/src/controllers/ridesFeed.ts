@@ -1,9 +1,3 @@
-import { Request, Response } from 'express';
-
-export async function listCommunityRides(_req: Request, res: Response): Promise<void> {
-  res.status(501).json({ error: 'Not implemented yet' });
-}
-
-export async function getCommunityRideById(_req: Request, res: Response): Promise<void> {
-  res.status(501).json({ error: 'Not implemented yet' });
-}
+//Barrel file re-exporting the ride feed list and detail handlers for routes/rides.ts
+export { listCommunityRides } from './ridesFeedList';
+export { getCommunityRideById } from './ridesFeedDetail';
