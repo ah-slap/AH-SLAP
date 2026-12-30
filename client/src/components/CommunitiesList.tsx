@@ -230,7 +230,6 @@ export default function CommunitiesList({
                 <div className="community-card-header">
                   <div>
                     <h3 className="community-title">{community.name}</h3>
-                    <span className="community-code">Code: {community.code}</span>
                   </div>
                   <span className={`status-badge badge-${community.membershipStatus}`}>
                     {STATUS_LABELS[community.membershipStatus]}

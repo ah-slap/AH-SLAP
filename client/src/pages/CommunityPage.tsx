@@ -187,7 +187,9 @@ export default function CommunityPage() {
           <>
             <header style={{ marginBottom: '1rem' }}>
               <h1 style={{ marginBottom: '0.25rem' }}>{community.name}</h1>
-              <span className="community-code">Code: {community.code}</span>
+              {community.membershipRole === 'admin' && community.code && (
+                <span className="community-code">Access Code: {community.code}</span>
+              )}
               {community.description && (
                 <p className="community-description">{community.description}</p>
               )}

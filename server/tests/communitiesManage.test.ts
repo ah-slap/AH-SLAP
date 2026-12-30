@@ -5,7 +5,6 @@ import { pool } from '../src/db';
 describe('Community management: POST /api/communities & DELETE /api/communities/:id/membership', () => {
   const uniqueSuffix = `${Date.now()}_${Math.floor(Math.random() * 10000)}`;
   const communityName = `Manage Test Community ${uniqueSuffix}`;
-  const communityCode = `manage_code_${uniqueSuffix}`;
 
   let user1Token: string;
   let user1Id: number;
@@ -58,33 +57,32 @@ describe('Community management: POST /api/communities & DELETE /api/communities/
     it('returns 401 without authentication', async () => {
       const res = await request(app).post('/api/communities').send({
         name: communityName,
-        code: communityCode,
       });
       expect(res.status).toBe(401);
     });
 
-    it('returns 400 when name or code is missing or blank', async () => {
+    it('returns 400 when name is missing or blank', async () => {
       const res = await request(app)
         .post('/api/communities')
         .set('Authorization', `Bearer ${user1Token}`)
-        .send({ name: '   ', code: '' });
+        .send({ name: '   ' });
 
       expect(res.status).toBe(400);
     });
 
-    it('returns 201, creates the community, and makes creator an approved admin', async () => {
+    it('returns 201, auto-generates an access code, and makes creator an approved admin', async () => {
       const res = await request(app)
         .post('/api/communities')
         .set('Authorization', `Bearer ${user1Token}`)
         .send({
           name: communityName,
-          code: communityCode,
           description: 'Test community description',
         });
 
       expect(res.status).toBe(201);
       expect(res.body.community.name).toBe(communityName);
-      expect(res.body.community.code).toBe(communityCode);
+      expect(typeof res.body.community.code).toBe('string');
+      expect(res.body.community.code).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
       expect(res.body.community.description).toBe('Test community description');
       expect(res.body.community.membershipStatus).toBe('approved');
       expect(res.body.community.membershipRole).toBe('admin');
@@ -110,22 +108,24 @@ describe('Community management: POST /api/communities & DELETE /api/communities/
         .set('Authorization', `Bearer ${user1Token}`)
         .send({
           name: communityName,
-          code: `${communityCode}_different`,
         });
 
       expect(res.status).toBe(409);
     });
 
-    it('returns 409 on duplicate community code', async () => {
+    it('ignores client-supplied code and generates a unique access code automatically', async () => {
       const res = await request(app)
         .post('/api/communities')
         .set('Authorization', `Bearer ${user1Token}`)
         .send({
-          name: `${communityName} Different`,
-          code: communityCode,
+          name: `${communityName} AutoCode`,
+          code: 'MANUAL-CODE',
         });
 
-      expect(res.status).toBe(409);
+      expect(res.status).toBe(201);
+      expect(res.body.community.code).not.toBe('MANUAL-CODE');
+      expect(res.body.community.code).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+      createdCommunityIds.push(res.body.community.id);
     });
   });
 

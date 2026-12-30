@@ -209,7 +209,7 @@ describe('D1.1 & D1.2 — CommunitiesList Reapply, Enter Community & Leave', () 
 });
 
 describe('D1.2 — CreateCommunityModal & Dashboard Admin Upgrade', () => {
-  it('validates required fields before submitting', async () => {
+  it('validates required name field before submitting and does not render a manual code input', async () => {
     const onClose = vi.fn();
     const onCreated = vi.fn();
 
@@ -217,10 +217,10 @@ describe('D1.2 — CreateCommunityModal & Dashboard Admin Upgrade', () => {
       <CreateCommunityModal isOpen onClose={onClose} onCreated={onCreated} />
     );
 
+    expect(screen.queryByLabelText(/^code$/i)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /^create community$/i }));
 
     expect(await screen.findByText('Community name is required')).toBeInTheDocument();
-    expect(screen.getByText('Community code is required')).toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
     expect(onCreated).not.toHaveBeenCalled();
   });
@@ -278,9 +278,6 @@ describe('D1.2 — CreateCommunityModal & Dashboard Admin Upgrade', () => {
     fireEvent.change(within(dialog).getByLabelText(/^name$/i), {
       target: { value: '  Tel Aviv Express  ' },
     });
-    fireEvent.change(within(dialog).getByLabelText(/^code$/i), {
-      target: { value: '  TLV-EXP  ' },
-    });
     fireEvent.change(within(dialog).getByLabelText(/description/i), {
       target: { value: 'Weekday carpool from TLV to Technion' },
     });
@@ -301,7 +298,6 @@ describe('D1.2 — CreateCommunityModal & Dashboard Admin Upgrade', () => {
           body: JSON.stringify({
             name: 'Tel Aviv Express',
             description: 'Weekday carpool from TLV to Technion',
-            code: 'TLV-EXP',
           }),
         })
       );
@@ -309,6 +305,7 @@ describe('D1.2 — CreateCommunityModal & Dashboard Admin Upgrade', () => {
 
     expect(await screen.findByText('Tel Aviv Express')).toBeInTheDocument();
     expect(screen.getByText('Approved (Admin)')).toBeInTheDocument();
+    expect(screen.queryByText(/TLV-EXP/i)).not.toBeInTheDocument();
 
     // sessionStorage updated immediately without re-login
     const updatedUser = JSON.parse(
@@ -322,12 +319,12 @@ describe('D1.2 — CreateCommunityModal & Dashboard Admin Upgrade', () => {
     ).toBeInTheDocument();
   });
 
-  it('shows error banner on 409 duplicate name/code', async () => {
+  it('shows error banner on 409 duplicate name', async () => {
     const onClose = vi.fn();
     const onCreated = vi.fn();
 
     fetchMock.mockResolvedValueOnce(
-      jsonResponse({ error: 'Community name or code already exists.' }, 409)
+      jsonResponse({ error: 'A community with this name already exists.' }, 409)
     );
 
     render(
@@ -337,13 +334,10 @@ describe('D1.2 — CreateCommunityModal & Dashboard Admin Upgrade', () => {
     fireEvent.change(screen.getByLabelText(/^name$/i), {
       target: { value: 'Duplicate Name' },
     });
-    fireEvent.change(screen.getByLabelText(/^code$/i), {
-      target: { value: 'DUP-1' },
-    });
     fireEvent.click(screen.getByRole('button', { name: /^create community$/i }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Community name or code already exists.'
+      'A community with this name already exists.'
     );
     expect(onClose).not.toHaveBeenCalled();
     expect(onCreated).not.toHaveBeenCalled();

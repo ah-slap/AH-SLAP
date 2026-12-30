@@ -117,10 +117,13 @@ describe('CommunityPage routing & RBAC guard', () => {
     expect(screen.queryByText(/community ride feed/i)).not.toBeInTheDocument();
   });
 
-  it('loads community header and rides for an approved member', async () => {
+  it('loads community header and rides for an approved member without displaying the access code', async () => {
     sessionStorage.setItem('currentUser', JSON.stringify(mockUser));
     sessionStorage.setItem('authToken', 'fake-jwt');
-    vi.mocked(ridesApi.fetchCommunityDetails).mockResolvedValue(mockCommunity);
+    vi.mocked(ridesApi.fetchCommunityDetails).mockResolvedValue({
+      ...mockCommunity,
+      code: null,
+    });
     vi.mocked(ridesApi.fetchCommunityRides).mockResolvedValue([openOfferRide]);
 
     render(
@@ -131,8 +134,31 @@ describe('CommunityPage routing & RBAC guard', () => {
 
     expect(await screen.findByRole('heading', { name: 'com_a' })).toBeInTheDocument();
     expect(screen.getByText('Approved Member')).toBeInTheDocument();
+    expect(screen.queryByText(/access code/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/code_a/i)).not.toBeInTheDocument();
     expect(await screen.findByText(/Technion Gate/i)).toBeInTheDocument();
     expect(ridesApi.fetchCommunityRides).toHaveBeenCalledWith(1, {});
+  });
+
+  it('displays the access code on the community page for community admins', async () => {
+    sessionStorage.setItem('currentUser', JSON.stringify(mockUser));
+    sessionStorage.setItem('authToken', 'fake-jwt');
+    vi.mocked(ridesApi.fetchCommunityDetails).mockResolvedValue({
+      ...mockCommunity,
+      membershipRole: 'admin',
+      code: 'ABCD-1234',
+    });
+    vi.mocked(ridesApi.fetchCommunityRides).mockResolvedValue([]);
+
+    render(
+      <MemoryRouter initialEntries={['/communities/1']}>
+        <AppRoutes />
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByRole('heading', { name: 'com_a' })).toBeInTheDocument();
+    expect(screen.getByText('Community Admin')).toBeInTheDocument();
+    expect(screen.getByText(/Access Code: ABCD-1234/i)).toBeInTheDocument();
   });
 });
 

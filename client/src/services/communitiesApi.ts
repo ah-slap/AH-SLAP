@@ -7,7 +7,7 @@ export interface CommunityDto {
   id: number;
   name: string;
   description: string;
-  code: string;
+  code: string | null;
   membershipStatus: MembershipStatus;
   membershipRole: MembershipRole | null;
   createdAt: string;
@@ -26,7 +26,6 @@ export interface MembershipDto {
 export interface CreateCommunityRequest {
   name: string;
   description?: string;
-  code: string;
 }
 
 export interface CreateCommunityResponse {
@@ -93,7 +92,6 @@ export async function createCommunity(
     body: JSON.stringify({
       name: payload.name,
       description: payload.description ?? '',
-      code: payload.code,
     }),
   });
 
@@ -114,7 +112,7 @@ export async function createCommunity(
     id: rawCommunity.id as number,
     name: rawCommunity.name ?? payload.name,
     description: rawCommunity.description ?? payload.description ?? '',
-    code: rawCommunity.code ?? payload.code,
+    code: rawCommunity.code ?? null,
     membershipStatus: rawCommunity.membershipStatus ?? 'approved',
     membershipRole: rawCommunity.membershipRole ?? 'admin',
     createdAt: rawCommunity.createdAt ?? new Date().toISOString(),
