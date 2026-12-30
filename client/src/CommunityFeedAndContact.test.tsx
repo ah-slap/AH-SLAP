@@ -425,6 +425,25 @@ describe('RideFeed filtering, respond, and cancel actions', () => {
     expect(screen.getByRole('button', { name: /cancel request/i })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /view contact info/i })).not.toBeInTheDocument();
   });
+
+  it('renders ride offers and requests inside a bounded scrollable feed container', () => {
+    render(
+      <RideFeed
+        communityId={1}
+        rides={[openOfferRide, authorRequestRide]}
+        loading={false}
+        error={null}
+        onFilterChange={vi.fn()}
+        onRideUpdated={vi.fn()}
+        onRideRemoved={vi.fn()}
+      />
+    );
+
+    const scrollContainer = screen.getByTestId('ride-feed-scroll');
+    expect(scrollContainer).toHaveClass('ride-feed-scroll');
+    expect(scrollContainer).toHaveTextContent('Technion Gate');
+    expect(scrollContainer).toHaveTextContent('Haifa Hof HaCarmel');
+  });
 });
 
 describe('RidePassengersModal (Provider Approval, List & Remove)', () => {

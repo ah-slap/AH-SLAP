@@ -276,7 +276,8 @@ export default function RideFeed({
       ) : rides.length === 0 ? (
         <p>No rides match your current filters.</p>
       ) : (
-        <ul className="communities-list">
+        <div className="ride-feed-scroll" data-testid="ride-feed-scroll">
+          <ul className="communities-list">
           {rides.map((ride) => {
             const isBusy = busyPostId === ride.id;
             const isCancelled = ride.status === 'cancelled';
@@ -483,7 +484,8 @@ export default function RideFeed({
               </li>
             );
           })}
-        </ul>
+          </ul>
+        </div>
       )}
 
       {activeContactPost && (
