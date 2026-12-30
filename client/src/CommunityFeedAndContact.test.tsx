@@ -160,6 +160,36 @@ describe('CommunityPage routing & RBAC guard', () => {
     expect(screen.getByText('Community Admin')).toBeInTheDocument();
     expect(screen.getByText(/Access Code: ABCD-1234/i)).toBeInTheDocument();
   });
+
+  it('opens the Post a Ride popup modal when clicking Post a Ride and closes on Cancel', async () => {
+    sessionStorage.setItem('currentUser', JSON.stringify(mockUser));
+    sessionStorage.setItem('authToken', 'fake-jwt');
+    vi.mocked(ridesApi.fetchCommunityDetails).mockResolvedValue({
+      ...mockCommunity,
+      code: null,
+    });
+    vi.mocked(ridesApi.fetchCommunityRides).mockResolvedValue([]);
+
+    render(
+      <MemoryRouter initialEntries={['/communities/1']}>
+        <AppRoutes />
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByRole('heading', { name: 'com_a' })).toBeInTheDocument();
+    // Ride post form should not be rendered until the user clicks "Post a Ride"
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /^post a ride$/i }));
+
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toBeInTheDocument();
+    expect(screen.getByLabelText(/request a ride/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/offer a ride/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /^cancel$/i }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
 });
 
 describe('RideFeed filtering, respond, and cancel actions', () => {

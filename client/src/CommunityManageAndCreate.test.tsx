@@ -542,4 +542,65 @@ describe('D1.3 — CreateRideForm (US 7 & US 8)', () => {
     );
     expect(onRideCreated).not.toHaveBeenCalled();
   });
+
+  it('does not render when isOpen is false and calls onClose after creating a ride', async () => {
+    const onRideCreated = vi.fn();
+    const onClose = vi.fn();
+
+    const { rerender } = render(
+      <CreateRideForm
+        communityId={7}
+        isOpen={false}
+        onClose={onClose}
+        onRideCreated={onRideCreated}
+      />
+    );
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    const futureLocal = '2027-06-15T08:30';
+    const createdOffer: RidePostDto = {
+      id: 105,
+      communityId: 7,
+      authorId: 5,
+      authorName: 'Dana Cohen',
+      postType: 'offer',
+      origin: 'Haifa',
+      destination: 'Technion',
+      departureTime: new Date(futureLocal).toISOString(),
+      seatsTotal: 2,
+      seatsAvailable: 2,
+      status: 'open',
+      notes: null,
+      createdAt: '2026-12-24T19:30:00.000Z',
+      isAuthor: true,
+      hasResponded: false,
+    };
+    fetchMock.mockResolvedValueOnce(jsonResponse(createdOffer, 201));
+
+    rerender(
+      <CreateRideForm
+        communityId={7}
+        isOpen
+        onClose={onClose}
+        onRideCreated={onRideCreated}
+      />
+    );
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/^origin$/i), {
+      target: { value: 'Haifa' },
+    });
+    fireEvent.change(screen.getByLabelText(/^destination$/i), {
+      target: { value: 'Technion' },
+    });
+    fireEvent.change(screen.getByLabelText(/departure time/i), {
+      target: { value: futureLocal },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /post ride offer/i }));
+
+    await waitFor(() => {
+      expect(onRideCreated).toHaveBeenCalledWith(createdOffer);
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+  });
 });
