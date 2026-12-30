@@ -25,6 +25,9 @@ export interface RidePostDto {
 
 export interface RideFeedFilters {
   type?: RidePostType;
+  origin?: string;
+  destination?: string;
+  username?: string;
   search?: string;
   from?: string;
   to?: string;
@@ -102,6 +105,15 @@ export async function fetchCommunityRides(
 
   if (filters?.type === 'request' || filters?.type === 'offer') {
     params.set('type', filters.type);
+  }
+  if (filters?.origin && filters.origin.trim() !== '') {
+    params.set('origin', filters.origin.trim());
+  }
+  if (filters?.destination && filters.destination.trim() !== '') {
+    params.set('destination', filters.destination.trim());
+  }
+  if (filters?.username && filters.username.trim() !== '') {
+    params.set('username', filters.username.trim());
   }
   if (filters?.search && filters.search.trim() !== '') {
     params.set('search', filters.search.trim());

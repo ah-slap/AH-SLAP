@@ -193,7 +193,7 @@ describe('CommunityPage routing & RBAC guard', () => {
 });
 
 describe('RideFeed filtering, respond, and cancel actions', () => {
-  it('omits type when "All Rides" is selected and sends ISO-8601 from/to + search', () => {
+  it('omits type when "All Rides" is selected and sends origin, destination, username, and ISO-8601 from/to', () => {
     const onFilterChange = vi.fn();
 
     render(
@@ -208,8 +208,14 @@ describe('RideFeed filtering, respond, and cancel actions', () => {
       />
     );
 
-    fireEvent.change(screen.getByLabelText(/search origin or destination/i), {
+    fireEvent.change(screen.getByLabelText(/search origin/i), {
+      target: { value: '  Technion  ' },
+    });
+    fireEvent.change(screen.getByLabelText(/search destination/i), {
       target: { value: '  Tel Aviv  ' },
+    });
+    fireEvent.change(screen.getByLabelText(/search by username/i), {
+      target: { value: '  Dana  ' },
     });
     fireEvent.change(screen.getByLabelText(/departure from/i), {
       target: { value: '2026-12-30T07:00' },
@@ -222,9 +228,18 @@ describe('RideFeed filtering, respond, and cancel actions', () => {
     expect(onFilterChange).toHaveBeenCalledTimes(1);
     const passed = onFilterChange.mock.calls[0][0] as ridesApi.RideFeedFilters;
     expect(passed.type).toBeUndefined();
-    expect(passed.search).toBe('Tel Aviv');
+    expect(passed.origin).toBe('Technion');
+    expect(passed.destination).toBe('Tel Aviv');
+    expect(passed.username).toBe('Dana');
     expect(passed.from).toBe(new Date('2026-12-30T07:00').toISOString());
     expect(passed.to).toBe(new Date('2026-12-30T10:00').toISOString());
+
+    // Clear filters resets all inputs and calls onFilterChange({})
+    fireEvent.click(screen.getByRole('button', { name: /clear filters/i }));
+    expect(onFilterChange).toHaveBeenLastCalledWith({});
+    expect(screen.getByLabelText(/search origin/i)).toHaveValue('');
+    expect(screen.getByLabelText(/search destination/i)).toHaveValue('');
+    expect(screen.getByLabelText(/search by username/i)).toHaveValue('');
   });
 
   it('sends type="offer" when Ride Offers filter is chosen and rejects from > to client-side', () => {

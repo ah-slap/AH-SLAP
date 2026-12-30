@@ -37,7 +37,9 @@ export default function RideFeed({
   onRideRemoved,
 }: RideFeedProps) {
   const [typeFilter, setTypeFilter] = useState<'' | RidePostType>('');
-  const [searchFilter, setSearchFilter] = useState('');
+  const [originFilter, setOriginFilter] = useState('');
+  const [destinationFilter, setDestinationFilter] = useState('');
+  const [usernameFilter, setUsernameFilter] = useState('');
   const [fromFilter, setFromFilter] = useState('');
   const [toFilter, setToFilter] = useState('');
   const [filterError, setFilterError] = useState<string | null>(null);
@@ -80,8 +82,14 @@ export default function RideFeed({
     if (typeFilter === 'offer' || typeFilter === 'request') {
       filters.type = typeFilter;
     }
-    if (searchFilter.trim() !== '') {
-      filters.search = searchFilter.trim();
+    if (originFilter.trim() !== '') {
+      filters.origin = originFilter.trim();
+    }
+    if (destinationFilter.trim() !== '') {
+      filters.destination = destinationFilter.trim();
+    }
+    if (usernameFilter.trim() !== '') {
+      filters.username = usernameFilter.trim();
     }
     if (fromIso) {
       filters.from = fromIso;
@@ -95,7 +103,9 @@ export default function RideFeed({
 
   const handleClearFilters = () => {
     setTypeFilter('');
-    setSearchFilter('');
+    setOriginFilter('');
+    setDestinationFilter('');
+    setUsernameFilter('');
     setFromFilter('');
     setToFilter('');
     setFilterError(null);
@@ -159,6 +169,26 @@ export default function RideFeed({
 
       <form onSubmit={handleApplyFilters} aria-label="Filter community rides">
         <div className="filter-bar">
+          <input
+            type="text"
+            aria-label="Search origin"
+            className="filter-input"
+            placeholder="Origin (e.g. Haifa)..."
+            value={originFilter}
+            onChange={(e) => setOriginFilter(e.target.value)}
+          />
+
+          <input
+            type="text"
+            aria-label="Search destination"
+            className="filter-input"
+            placeholder="Destination (e.g. Technion)..."
+            value={destinationFilter}
+            onChange={(e) => setDestinationFilter(e.target.value)}
+          />
+        </div>
+
+        <div className="filter-bar">
           <select
             aria-label="Filter by ride type"
             className="filter-input"
@@ -173,11 +203,11 @@ export default function RideFeed({
 
           <input
             type="text"
-            aria-label="Search origin or destination"
+            aria-label="Search by username"
             className="filter-input"
-            placeholder="Search origin or destination..."
-            value={searchFilter}
-            onChange={(e) => setSearchFilter(e.target.value)}
+            placeholder="Search by username..."
+            value={usernameFilter}
+            onChange={(e) => setUsernameFilter(e.target.value)}
           />
         </div>
 

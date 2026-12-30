@@ -273,4 +273,69 @@ describe('GET /api/communities/:id/rides', () => {
       expect(lowerJson).not.toContain(forbidden);
     }
   });
+
+  // Test 11: Moovit-style origin & destination search matches origin OR destination and ranks exact matches first
+  it('matches origin OR destination when both ?origin and ?destination are provided', async () => {
+    mockApprovedMember(1);
+    mockQuery.mockResolvedValueOnce({ rows: sampleRides });
+
+    const res = await request(app)
+      .get('/api/communities/1/rides?origin=Technion&destination=Tel%20Aviv')
+      .set('Authorization', makeAuthHeader(5));
+
+    expect(res.status).toBe(200);
+    const [sql, params] = mockQuery.mock.calls[2];
+    expect(sql).toContain('(rp.origin ILIKE $3 OR rp.destination ILIKE $4)');
+    expect(sql).toContain('CASE WHEN rp.origin ILIKE $3 AND rp.destination ILIKE $4 THEN 0 ELSE 1 END ASC');
+    expect(params).toEqual([5, 1, '%Technion%', '%Tel Aviv%']);
+  });
+
+  // Test 12: Individual ?origin or ?destination filters match their respective column
+  it('filters by origin alone or destination alone when only one is supplied', async () => {
+    mockApprovedMember(1);
+    mockQuery.mockResolvedValueOnce({ rows: [sampleRides[0]] });
+
+    const originRes = await request(app)
+      .get('/api/communities/1/rides?origin=Haifa')
+      .set('Authorization', makeAuthHeader(5));
+    expect(originRes.status).toBe(200);
+    const [originSql, originParams] = mockQuery.mock.calls[2];
+    expect(originSql).toContain('rp.origin ILIKE $3');
+    expect(originSql).not.toContain('rp.destination ILIKE');
+    expect(originParams).toEqual([5, 1, '%Haifa%']);
+
+    mockQuery.mockReset();
+    mockApprovedMember(1);
+    mockQuery.mockResolvedValueOnce({ rows: [sampleRides[1]] });
+
+    const destRes = await request(app)
+      .get('/api/communities/1/rides?destination=Technion')
+      .set('Authorization', makeAuthHeader(5));
+    expect(destRes.status).toBe(200);
+    const [destSql, destParams] = mockQuery.mock.calls[2];
+    expect(destSql).toContain('rp.destination ILIKE $3');
+    expect(destSql).not.toContain('rp.origin ILIKE');
+    expect(destParams).toEqual([5, 1, '%Technion%']);
+  });
+
+  // Test 13: ?username= filters by poster display name without touching private columns
+  it('filters by ?username= using u.full_name ILIKE without exposing private columns', async () => {
+    mockApprovedMember(1);
+    mockQuery.mockResolvedValueOnce({ rows: [sampleRides[0]] });
+
+    const res = await request(app)
+      .get('/api/communities/1/rides?origin=Technion&destination=Haifa&username=Dana')
+      .set('Authorization', makeAuthHeader(5));
+
+    expect(res.status).toBe(200);
+    const [sql, params] = mockQuery.mock.calls[2];
+    expect(sql).toContain('(rp.origin ILIKE $3 OR rp.destination ILIKE $4)');
+    expect(sql).toContain('u.full_name ILIKE $5');
+    expect(params).toEqual([5, 1, '%Technion%', '%Haifa%', '%Dana%']);
+
+    const lowerSql = String(sql).toLowerCase();
+    for (const forbidden of ['phone', 'email', 'password_hash']) {
+      expect(lowerSql).not.toContain(forbidden);
+    }
+  });
 });
