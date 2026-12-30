@@ -54,10 +54,7 @@ export default function DashboardPage() {
 
         <NotificationsPanel />
 
-        <section aria-labelledby="communities-heading">
-          <h2 id="communities-heading">Public Carpooling Communities</h2>
-          <CommunitiesList onUserUpdated={handleUserUpdated} />
-        </section>
+        <CommunitiesList onUserUpdated={handleUserUpdated} />
 
         <button
           type="button"

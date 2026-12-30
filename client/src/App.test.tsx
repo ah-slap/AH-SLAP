@@ -130,6 +130,9 @@ describe('Dashboard auth guard', () => {
     );
     expect(screen.getByText(/welcome, john doe!/i)).toBeInTheDocument();
     expect(
+      screen.getByRole('heading', { name: /my communities/i })
+    ).toBeInTheDocument();
+    expect(
       screen.getByRole('heading', { name: /public carpooling communities/i })
     ).toBeInTheDocument();
   });

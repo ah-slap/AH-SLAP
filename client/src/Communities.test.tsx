@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import CommunitiesList from './components/CommunitiesList';
 import NotificationsPanel from './components/NotificationsPanel';
 import * as communitiesApi from './services/communitiesApi';
@@ -112,6 +112,61 @@ describe('CommunitiesList (COM7)', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'You have already requested to join this community.'
     );
+  });
+
+  it('separates approved member/admin communities into My Communities and filters Public Carpooling Communities by search', async () => {
+    const adminCommunity: communitiesApi.CommunityDto = {
+      id: 3,
+      name: 'Technion Admin Group',
+      description: 'Administered carpool group',
+      code: 'ADMN-1234',
+      membershipStatus: 'approved',
+      membershipRole: 'admin',
+      createdAt: '2026-12-06T12:00:00.000Z',
+    };
+    const anotherPublic: communitiesApi.CommunityDto = {
+      id: 4,
+      name: 'Tel Aviv Commuters',
+      description: 'Morning rides from Tel Aviv',
+      code: null,
+      membershipStatus: 'none',
+      membershipRole: null,
+      createdAt: '2026-12-06T12:00:00.000Z',
+    };
+
+    vi.mocked(communitiesApi.fetchCommunities).mockResolvedValue([
+      ...mockCommunities,
+      adminCommunity,
+      anotherPublic,
+    ]);
+
+    render(<CommunitiesList />);
+
+    expect(await screen.findByText('com_b')).toBeInTheDocument();
+
+    const mySection = screen.getByRole('region', { name: /my communities/i });
+    const publicSection = screen.getByRole('region', {
+      name: /public carpooling communities/i,
+    });
+
+    // My Communities contains approved member (com_b) and admin (Technion Admin Group), not unjoined communities
+    expect(within(mySection).getByText('com_b')).toBeInTheDocument();
+    expect(within(mySection).getByText('Technion Admin Group')).toBeInTheDocument();
+    expect(within(mySection).queryByText('com_a')).not.toBeInTheDocument();
+    expect(within(mySection).queryByText('Tel Aviv Commuters')).not.toBeInTheDocument();
+
+    // Public Carpooling Communities contains unjoined communities and supports search filtering
+    expect(within(publicSection).getByText('com_a')).toBeInTheDocument();
+    expect(within(publicSection).getByText('Tel Aviv Commuters')).toBeInTheDocument();
+    expect(within(publicSection).queryByText('com_b')).not.toBeInTheDocument();
+
+    fireEvent.change(
+      within(publicSection).getByLabelText(/search public communities/i),
+      { target: { value: 'Tel Aviv' } }
+    );
+
+    expect(within(publicSection).getByText('Tel Aviv Commuters')).toBeInTheDocument();
+    expect(within(publicSection).queryByText('com_a')).not.toBeInTheDocument();
   });
 });
 
