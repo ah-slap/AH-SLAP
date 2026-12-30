@@ -1,9 +1,47 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import bcrypt from 'bcryptjs';
 import { pool } from '../db';
-import { UserDto, RegisterUserRequest, LoginUserRequest } from '../types/user';
+import {
+  UserDto,
+  AuthResponse,
+  RegisterUserRequest,
+  LoginUserRequest,
+} from '../types/user';
+import jwt from 'jsonwebtoken'; 
+
 
 const router = Router();
+
+// helper function to get JWT secret from environment variables
+function getJwtSecret(): string {
+  const secret =
+    process.env.JWT_SECRET ||
+    (process.env.NODE_ENV === 'test' ? 'test-secret' : '');
+  if (!secret) {
+    throw new Error('JWT_SECRET is not configured.');
+  }
+  return secret;
+}
+
+// helper function to get user role and admin community IDs
+async function getUserAccess(userId: number): Promise<{
+  role: 'user' | 'admin';
+  adminCommunityIds: number[];
+}> {
+  const result = await pool.query<{ community_id: number }>(
+    `SELECT community_id
+     FROM community_memberships
+     WHERE user_id = $1 AND role = 'admin' AND status = 'approved'`,
+    [userId]
+  );
+
+  const adminCommunityIds = result.rows.map((row) => row.community_id);
+  return {
+    role: adminCommunityIds.length > 0 ? 'admin' : 'user',
+    adminCommunityIds,
+  };
+}
+
 
 // Task C1: POST /api/users (Register a new user)
 router.post('/', async (req: Request, res: Response, next: NextFunction) => {
@@ -33,8 +71,24 @@ router.post('/', async (req: Request, res: Response, next: NextFunction) => {
        RETURNING id, full_name AS "fullName", email, phone, created_at AS "createdAt"`,
       [fullName.trim(), normalizedEmail, phone?.trim() || null, passwordHash]
     );
+    
+    // 4. Get user access info and generate JWT token - expires in 7 days
+    const createdUser = result.rows[0];
+    const access = await getUserAccess(createdUser.id);
+    const token = jwt.sign({ userId: createdUser.id }, getJwtSecret(), {
+      expiresIn: '7d',
+    });
 
-    res.status(201).json(result.rows[0]);
+    const response: AuthResponse = {
+      token,
+      user: {
+        ...createdUser,
+        ...access,
+      } as UserDto,
+    };
+
+    res.status(201).json(response);
+
   } catch (err: any) {
     // PostgreSQL unique_violation error code (duplicate email)
     if (err?.code === '23505') {
@@ -44,6 +98,7 @@ router.post('/', async (req: Request, res: Response, next: NextFunction) => {
     next(err);
   }
 });
+
 
 // Task C2: POST /api/users/login (Authenticate existing user)
 router.post('/login', async (req: Request, res: Response, next: NextFunction) => {
@@ -78,9 +133,24 @@ router.post('/login', async (req: Request, res: Response, next: NextFunction) =>
       return;
     }
 
-    // 3. Return safe UserDto (without password_hash)
-    const { password_hash, ...userDto } = userRow;
-    res.status(200).json(userDto as UserDto);
+    // 3. Remove password_hash, compute role & adminCommunityIds from DB,
+    // sign JWT with { userId } only, and return { token, user }
+
+    const { password_hash, ...safeUser } = userRow;
+    const access = await getUserAccess(safeUser.id);
+    const token = jwt.sign({ userId: safeUser.id }, getJwtSecret(), {
+      expiresIn: '7d',
+    });
+
+    const response: AuthResponse = {
+      token,
+      user: {
+        ...safeUser,
+        ...access,
+      } as UserDto,
+    };
+
+    res.status(200).json(response);
   } catch (err) {
     next(err);
   }

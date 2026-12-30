@@ -2,6 +2,9 @@ import express, { NextFunction, Request, Response } from 'express';
 import cors from 'cors';
 import { pool } from './db';
 import userRoutes from './routes/users';
+import communityRoutes from './routes/communities';
+import adminRoutes from './routes/admin';
+import notificationRoutes from './routes/notifications';
 
 const app = express();
 
@@ -19,6 +22,9 @@ app.get('/api/health', async (_req: Request, res: Response) => {
 });
 
 app.use('/api/users', userRoutes);
+app.use('/api/communities', communityRoutes);
+app.use('/api/admin', adminRoutes);
+app.use('/api/notifications', notificationRoutes);
 
 // Global error-handling middleware (Express 5 forwards rejected async promises here automatically)
 app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {

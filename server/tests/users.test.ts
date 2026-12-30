@@ -30,7 +30,9 @@ describe('POST /api/users (Task C1)', () => {
       phone: '050-1234567',
       createdAt: '2026-12-01T12:00:00.000Z',
     };
-    mockQuery.mockResolvedValueOnce({ rows: [fakeUser] });
+    mockQuery
+    .mockResolvedValueOnce({ rows: [fakeUser] }) // 1. INSERT INTO users
+    .mockResolvedValueOnce({ rows: [] });        // 2. SELECT community_id (getUserAccess)
 
     const res = await request(app)
       .post('/api/users')
@@ -42,7 +44,13 @@ describe('POST /api/users (Task C1)', () => {
       });
 
     expect(res.status).toBe(201);
-    expect(res.body).toEqual(fakeUser);
+    expect(typeof res.body.token).toBe('string');
+    expect(res.body.token.length).toBeGreaterThan(0);
+    expect(res.body.user).toEqual({
+      ...fakeUser,
+      role: 'user',
+      adminCommunityIds: [],
+    });
   });
 
   it('returns 400 when required fields are missing', async () => {
@@ -94,7 +102,8 @@ describe('POST /api/users/login (Task C2)', () => {
       password_hash: 'hashed_password_123',
       createdAt: '2026-12-01T12:00:00.000Z',
     };
-    mockQuery.mockResolvedValueOnce({ rows: [dbRow] });
+    mockQuery.mockResolvedValueOnce({ rows: [dbRow] })
+    .mockResolvedValueOnce({ rows: [] });
     mockCompare.mockResolvedValueOnce(true);
 
     const res = await request(app)
@@ -102,14 +111,18 @@ describe('POST /api/users/login (Task C2)', () => {
       .send({ email: 'itay@campus.technion.ac.il', password: 'secret123' });
 
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({
+    expect(typeof res.body.token).toBe('string');
+    expect(res.body.token.length).toBeGreaterThan(0);
+    expect(res.body.user).toEqual({
       id: 1,
       fullName: 'Itay Test',
       email: 'itay@campus.technion.ac.il',
       phone: '050-1234567',
       createdAt: '2026-12-01T12:00:00.000Z',
+      role: 'user',
+      adminCommunityIds: [],
     });
-    expect(res.body.password_hash).toBeUndefined();
+    expect(res.body.user.password_hash).toBeUndefined();
   });
 
   it('returns 400 when email or password is missing', async () => {
