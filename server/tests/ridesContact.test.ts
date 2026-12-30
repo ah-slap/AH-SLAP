@@ -359,4 +359,131 @@ describe('GET /api/communities/:id/rides/:postId/contact (US 11)', () => {
 
     expect(res.status).toBe(403);
   });
+
+  it('enforces exclusive contact access across the full POST /respond -> GET /contact -> DELETE /respond -> re-respond HTTP lifecycle', async () => {
+    // Seed a fresh 2-seat open offer so this lifecycle test is isolated from earlier fixtures
+    const lifecyclePostRes = await pool.query<{ id: number }>(
+      `INSERT INTO ride_posts
+         (community_id, author_id, post_type, origin, destination, departure_time, seats_total, seats_available, status, notes)
+       VALUES
+         ($1, $2, 'offer', 'Technion', 'Herzliya', CURRENT_TIMESTAMP + INTERVAL '5 days', 2, 2, 'open', 'Lifecycle test offer')
+       RETURNING id`,
+      [comAId, author.id]
+    );
+    const lifecyclePostId = lifecyclePostRes.rows[0].id;
+    createdPostIds.push(lifecyclePostId);
+
+    const respondUrl = `/api/communities/${comAId}/rides/${lifecyclePostId}/respond`;
+    const contactUrl = `/api/communities/${comAId}/rides/${lifecyclePostId}/contact`;
+
+    // 1. Before anyone responds: author gets 200 with [], responder1 and bystander get 403
+    const initialAuthorContact = await request(app)
+      .get(contactUrl)
+      .set('Authorization', `Bearer ${author.token}`);
+    expect(initialAuthorContact.status).toBe(200);
+    expect(initialAuthorContact.body.responders).toEqual([]);
+
+    const initialResponderContact = await request(app)
+      .get(contactUrl)
+      .set('Authorization', `Bearer ${responder1.token}`);
+    expect(initialResponderContact.status).toBe(403);
+
+    const initialBystanderContact = await request(app)
+      .get(contactUrl)
+      .set('Authorization', `Bearer ${bystander.token}`);
+    expect(initialBystanderContact.status).toBe(403);
+
+    // 2. responder1 claims seat 1 of 2 (post stays 'open') -> author & responder1 get 200, bystander still gets 403
+    const resp1Join = await request(app)
+      .post(respondUrl)
+      .set('Authorization', `Bearer ${responder1.token}`);
+    expect(resp1Join.status).toBe(201);
+    expect(resp1Join.body.seatsAvailable).toBe(1);
+    expect(resp1Join.body.postStatus).toBe('open');
+
+    const authorAfterOne = await request(app)
+      .get(contactUrl)
+      .set('Authorization', `Bearer ${author.token}`);
+    expect(authorAfterOne.status).toBe(200);
+    expect(authorAfterOne.body.responders.map((r: { id: number }) => r.id)).toEqual([
+      responder1.id,
+    ]);
+
+    const resp1AfterJoin = await request(app)
+      .get(contactUrl)
+      .set('Authorization', `Bearer ${responder1.token}`);
+    expect(resp1AfterJoin.status).toBe(200);
+    expect(resp1AfterJoin.body.author.id).toBe(author.id);
+    expect(resp1AfterJoin.body.responders.map((r: { id: number }) => r.id)).toEqual([
+      responder1.id,
+    ]);
+
+    const bystanderAfterJoin = await request(app)
+      .get(contactUrl)
+      .set('Authorization', `Bearer ${bystander.token}`);
+    expect(bystanderAfterJoin.status).toBe(403);
+
+    // 3. responder2 claims seat 2 of 2 (post becomes 'matched') -> author sees both, each responder sees only themselves
+    const resp2Join = await request(app)
+      .post(respondUrl)
+      .set('Authorization', `Bearer ${responder2.token}`);
+    expect(resp2Join.status).toBe(201);
+    expect(resp2Join.body.seatsAvailable).toBe(0);
+    expect(resp2Join.body.postStatus).toBe('matched');
+
+    const authorAfterTwo = await request(app)
+      .get(contactUrl)
+      .set('Authorization', `Bearer ${author.token}`);
+    expect(authorAfterTwo.status).toBe(200);
+    expect(authorAfterTwo.body.responders.map((r: { id: number }) => r.id)).toEqual([
+      responder1.id,
+      responder2.id,
+    ]);
+
+    const resp2AfterJoin = await request(app)
+      .get(contactUrl)
+      .set('Authorization', `Bearer ${responder2.token}`);
+    expect(resp2AfterJoin.status).toBe(200);
+    expect(resp2AfterJoin.body.responders.map((r: { id: number }) => r.id)).toEqual([
+      responder2.id,
+    ]);
+
+    // 4. responder1 cancels via DELETE /respond -> responder1 immediately loses contact access (403)
+    const resp1Cancel = await request(app)
+      .delete(respondUrl)
+      .set('Authorization', `Bearer ${responder1.token}`);
+    expect(resp1Cancel.status).toBe(200);
+    expect(resp1Cancel.body.status).toBe('cancelled');
+    expect(resp1Cancel.body.seatsAvailable).toBe(1);
+    expect(resp1Cancel.body.postStatus).toBe('open');
+
+    const resp1AfterCancel = await request(app)
+      .get(contactUrl)
+      .set('Authorization', `Bearer ${responder1.token}`);
+    expect(resp1AfterCancel.status).toBe(403);
+
+    const authorAfterCancel = await request(app)
+      .get(contactUrl)
+      .set('Authorization', `Bearer ${author.token}`);
+    expect(authorAfterCancel.status).toBe(200);
+    expect(authorAfterCancel.body.responders.map((r: { id: number }) => r.id)).toEqual([
+      responder2.id,
+    ]);
+
+    // 5. responder1 re-responds -> contact access is restored (200)
+    const resp1Rejoin = await request(app)
+      .post(respondUrl)
+      .set('Authorization', `Bearer ${responder1.token}`);
+    expect(resp1Rejoin.status).toBe(201);
+    expect(resp1Rejoin.body.status).toBe('accepted');
+
+    const resp1AfterRejoin = await request(app)
+      .get(contactUrl)
+      .set('Authorization', `Bearer ${responder1.token}`);
+    expect(resp1AfterRejoin.status).toBe(200);
+    expect(resp1AfterRejoin.body.author.id).toBe(author.id);
+    expect(resp1AfterRejoin.body.responders.map((r: { id: number }) => r.id)).toEqual([
+      responder1.id,
+    ]);
+  });
 });
