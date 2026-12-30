@@ -125,7 +125,9 @@ describe('Community management: POST /api/communities & DELETE /api/communities/
       expect(res.status).toBe(201);
       expect(res.body.community.code).not.toBe('MANUAL-CODE');
       expect(res.body.community.code).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
-      createdCommunityIds.push(res.body.community.id);
+
+      // Clean up immediately so user1 remains admin of only createdCommunityId for leave tests
+      await pool.query('DELETE FROM communities WHERE id = $1', [res.body.community.id]);
     });
   });
 
