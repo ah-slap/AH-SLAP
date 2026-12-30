@@ -36,6 +36,7 @@ export default function CommunityPage() {
   const [ridesLoading, setRidesLoading] = useState(false);
   const [ridesError, setRidesError] = useState<string | null>(null);
   const [activeFilters, setActiveFilters] = useState<RideFeedFilters>({});
+  const [isCreateRideOpen, setIsCreateRideOpen] = useState(false);
 
   const communityId = Number(id);
   const isValidCommunityId = Number.isInteger(communityId) && communityId > 0;
@@ -185,16 +186,39 @@ export default function CommunityPage() {
 
         {!pageLoading && !pageError && community && (
           <>
-            <header style={{ marginBottom: '1rem' }}>
-              <h1 style={{ marginBottom: '0.25rem' }}>{community.name}</h1>
-              <span className="community-code">Code: {community.code}</span>
-              {community.description && (
-                <p className="community-description">{community.description}</p>
-              )}
+            <header
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'flex-start',
+                gap: '1rem',
+                flexWrap: 'wrap',
+                marginBottom: '1rem',
+              }}
+            >
+              <div>
+                <h1 style={{ marginBottom: '0.25rem' }}>{community.name}</h1>
+                {community.membershipRole === 'admin' && community.code && (
+                  <span className="community-code">Access Code: {community.code}</span>
+                )}
+                {community.description && (
+                  <p className="community-description">{community.description}</p>
+                )}
+              </div>
+              <button
+                type="button"
+                className="primary-btn"
+                style={{ width: 'auto', marginTop: 0 }}
+                onClick={() => setIsCreateRideOpen(true)}
+              >
+                Post a Ride
+              </button>
             </header>
 
             <CreateRideForm
               communityId={communityId}
+              isOpen={isCreateRideOpen}
+              onClose={() => setIsCreateRideOpen(false)}
               onRideCreated={handleRideCreated}
             />
 

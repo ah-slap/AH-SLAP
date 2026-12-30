@@ -1,8 +1,22 @@
+import crypto from 'crypto';
 import { Response, NextFunction } from 'express';
 import { PoolClient } from 'pg';
 import { pool } from '../db';
 import { AuthRequest } from '../middleware/auth';
 import { CommunityDto } from '../types/community';
+
+const ACCESS_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const ACCESS_CODE_LENGTH = 8;
+const MAX_CODE_GENERATION_ATTEMPTS = 5;
+
+function generateAccessCode(): string {
+  const bytes = crypto.randomBytes(ACCESS_CODE_LENGTH);
+  let raw = '';
+  for (let i = 0; i < ACCESS_CODE_LENGTH; i += 1) {
+    raw += ACCESS_CODE_ALPHABET[bytes[i] % ACCESS_CODE_ALPHABET.length];
+  }
+  return `${raw.slice(0, 4)}-${raw.slice(4)}`;
+}
 
 async function getUserAccess(
   client: PoolClient,
@@ -42,22 +56,20 @@ export async function createCommunity(
 
     const body = (req.body ?? {}) as {
       name?: unknown;
-      code?: unknown;
       description?: unknown;
     };
 
     const name = typeof body.name === 'string' ? body.name.trim() : '';
-    const code = typeof body.code === 'string' ? body.code.trim() : '';
 
-    if (!name || !code) {
-      res.status(400).json({ error: 'Community name and code are required.' });
+    if (!name) {
+      res.status(400).json({ error: 'Community name is required.' });
       return;
     }
 
-    if (name.length > 100 || code.length > 100) {
+    if (name.length > 100) {
       res
         .status(400)
-        .json({ error: 'Community name and code must be at most 100 characters.' });
+        .json({ error: 'Community name must be at most 100 characters.' });
       return;
     }
 
@@ -70,64 +82,79 @@ export async function createCommunity(
 
     const client = await pool.connect();
     try {
-      await client.query('BEGIN');
+      for (let attempt = 1; attempt <= MAX_CODE_GENERATION_ATTEMPTS; attempt += 1) {
+        const generatedCode = generateAccessCode();
+        try {
+          await client.query('BEGIN');
 
-      const communityResult = await client.query<{
-        id: number;
-        name: string;
-        description: string;
-        code: string;
-        createdAt: string;
-      }>(
-        `INSERT INTO communities (name, description, code)
-         VALUES ($1, $2, $3)
-         RETURNING id, name, description, code, created_at AS "createdAt"`,
-        [name, description, code]
-      );
+          const communityResult = await client.query<{
+            id: number;
+            name: string;
+            description: string;
+            code: string;
+            createdAt: string;
+          }>(
+            `INSERT INTO communities (name, description, code)
+             VALUES ($1, $2, $3)
+             RETURNING id, name, description, code, created_at AS "createdAt"`,
+            [name, description, generatedCode]
+          );
 
-      const createdRow = communityResult.rows[0];
+          const createdRow = communityResult.rows[0];
 
-      await client.query(
-        `INSERT INTO community_memberships (user_id, community_id, role, status)
-         VALUES ($1, $2, 'admin', 'approved')`,
-        [userId, createdRow.id]
-      );
+          await client.query(
+            `INSERT INTO community_memberships (user_id, community_id, role, status)
+             VALUES ($1, $2, 'admin', 'approved')`,
+            [userId, createdRow.id]
+          );
 
-      const access = await getUserAccess(client, userId);
+          const access = await getUserAccess(client, userId);
 
-      await client.query('COMMIT');
+          await client.query('COMMIT');
 
-      const community: CommunityDto = {
-        id: createdRow.id,
-        name: createdRow.name,
-        description: createdRow.description,
-        code: createdRow.code,
-        membershipStatus: 'approved',
-        membershipRole: 'admin',
-        createdAt: createdRow.createdAt,
-      };
+          const community: CommunityDto = {
+            id: createdRow.id,
+            name: createdRow.name,
+            description: createdRow.description,
+            code: createdRow.code,
+            membershipStatus: 'approved',
+            membershipRole: 'admin',
+            createdAt: createdRow.createdAt,
+          };
 
-      res.status(201).json({
-        community,
-        role: access.role,
-        adminCommunityIds: access.adminCommunityIds,
-      });
-    } catch (err: unknown) {
-      try {
-        await client.query('ROLLBACK');
-      } catch {
-        // Ignore rollback error if connection was already closed
+          res.status(201).json({
+            community,
+            role: access.role,
+            adminCommunityIds: access.adminCommunityIds,
+          });
+          return;
+        } catch (err: unknown) {
+          try {
+            await client.query('ROLLBACK');
+          } catch {
+            // Ignore rollback error if connection was already closed
+          }
+
+          const pgErr = err as { code?: string; constraint?: string };
+          if (pgErr?.code === '23505') {
+            if (pgErr.constraint?.includes('code')) {
+              if (attempt < MAX_CODE_GENERATION_ATTEMPTS) {
+                continue;
+              }
+              res
+                .status(500)
+                .json({ error: 'Failed to generate a unique access code. Please try again.' });
+              return;
+            }
+            res
+              .status(409)
+              .json({ error: 'A community with this name already exists.' });
+            return;
+          }
+
+          throw err;
+        }
       }
-
-      const pgErr = err as { code?: string };
-      if (pgErr?.code === '23505') {
-        res
-          .status(409)
-          .json({ error: 'A community with this name or code already exists.' });
-        return;
-      }
-
-      throw err;
     } finally {
       client.release();
     }

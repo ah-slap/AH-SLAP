@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import {
   createRidePost,
   type CreateRidePayload,
@@ -9,6 +9,8 @@ import {
 export interface CreateRideFormProps {
   communityId: number;
   onRideCreated: (createdRide: RidePostDto) => void;
+  isOpen?: boolean;
+  onClose?: () => void;
 }
 
 interface FieldErrors {
@@ -21,6 +23,8 @@ interface FieldErrors {
 export default function CreateRideForm({
   communityId,
   onRideCreated,
+  isOpen = true,
+  onClose,
 }: CreateRideFormProps) {
   const [postType, setPostType] = useState<RidePostType>('offer');
   const [origin, setOrigin] = useState('');
@@ -31,6 +35,23 @@ export default function CreateRideForm({
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen || !onClose) return;
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !submitting) {
+        onClose();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, submitting, onClose]);
+
+  if (!isOpen) {
+    return null;
+  }
 
   const validate = (): { errors: FieldErrors; isoDeparture?: string; seats?: number } => {
     const errors: FieldErrors = {};
@@ -102,6 +123,7 @@ export default function CreateRideForm({
       setNotes('');
       setFieldErrors({});
       onRideCreated(createdRide);
+      onClose?.();
     } catch (err) {
       setSubmitError(
         err instanceof Error ? err.message : 'Failed to create ride post.'
@@ -112,20 +134,60 @@ export default function CreateRideForm({
   };
 
   return (
-    <section
+    <div
+      role="dialog"
+      aria-modal="true"
       aria-labelledby="create-ride-heading"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !submitting) {
+          onClose?.();
+        }
+      }}
       style={{
-        backgroundColor: '#ffffff',
-        border: '1px solid #d9e2ec',
-        borderRadius: '8px',
+        position: 'fixed',
+        inset: 0,
+        backgroundColor: 'rgba(15, 23, 42, 0.55)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
         padding: '1rem',
-        marginBottom: '1.25rem',
-        textAlign: 'left',
+        zIndex: 1000,
       }}
     >
-      <h2 id="create-ride-heading" style={{ margin: '0 0 0.75rem', fontSize: '1.1rem' }}>
-        Post a Ride
-      </h2>
+      <div
+        className="auth-card"
+        style={{
+          maxWidth: '520px',
+          width: '100%',
+          maxHeight: '90vh',
+          overflowY: 'auto',
+          margin: 0,
+          textAlign: 'left',
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            marginBottom: '1rem',
+          }}
+        >
+          <h2 id="create-ride-heading" style={{ margin: 0, fontSize: '1.25rem' }}>
+            Post a Ride
+          </h2>
+          {onClose && (
+            <button
+              type="button"
+              className="secondary-btn"
+              onClick={onClose}
+              disabled={submitting}
+              aria-label="Close post ride modal"
+            >
+              Close
+            </button>
+          )}
+        </div>
 
       {submitError && (
         <div role="alert" className="error-banner">
@@ -306,14 +368,39 @@ export default function CreateRideForm({
           />
         </div>
 
-        <button type="submit" className="primary-btn" disabled={submitting}>
-          {submitting
-            ? 'Posting...'
-            : postType === 'offer'
-              ? 'Post Ride Offer'
-              : 'Post Ride Request'}
-        </button>
+        <div
+          style={{
+            display: 'flex',
+            gap: '0.75rem',
+            justifyContent: 'flex-end',
+            marginTop: '1rem',
+          }}
+        >
+          {onClose && (
+            <button
+              type="button"
+              className="secondary-btn"
+              onClick={onClose}
+              disabled={submitting}
+            >
+              Cancel
+            </button>
+          )}
+          <button
+            type="submit"
+            className="primary-btn"
+            disabled={submitting}
+            style={{ width: 'auto', marginTop: 0 }}
+          >
+            {submitting
+              ? 'Posting...'
+              : postType === 'offer'
+                ? 'Post Ride Offer'
+                : 'Post Ride Request'}
+          </button>
+        </div>
       </form>
-    </section>
+      </div>
+    </div>
   );
 }

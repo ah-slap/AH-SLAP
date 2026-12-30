@@ -86,7 +86,7 @@ export async function listCommunityRides(
       }
     }
 
-    // Optional ?search=<text> filter: case-insensitive match on origin or destination.
+    // Optional ?search=<text> filter (legacy single-field search across origin or destination).
     // Whitespace-only values trim to '' and are ignored so no unnecessary ILIKE clause is added.
     if (typeof req.query.search === 'string') {
       const trimmedSearch = req.query.search.trim();
@@ -96,6 +96,40 @@ export async function listCommunityRides(
         //storing params.length so both origin and destination reuse the same placeholder pointing to the single value in params
         const idx = params.length;
         conditions.push(`(rp.origin ILIKE $${idx} OR rp.destination ILIKE $${idx})`);
+      }
+    }
+
+    // Optional ?origin=<text> and ?destination=<text> Moovit-style route search:
+    // - origin only: matches rides posted from origin
+    // - destination only: matches rides posted to destination
+    // - both origin and destination: matches rides posted from origin OR to destination,
+    //   ranking rides matching both ahead of partial matches
+    const trimmedOrigin = typeof req.query.origin === 'string' ? req.query.origin.trim() : '';
+    const trimmedDestination =
+      typeof req.query.destination === 'string' ? req.query.destination.trim() : '';
+    let orderByClause = 'rp.departure_time ASC, rp.created_at DESC';
+
+    if (trimmedOrigin.length > 0 && trimmedDestination.length > 0) {
+      params.push(`%${trimmedOrigin}%`);
+      const originIdx = params.length;
+      params.push(`%${trimmedDestination}%`);
+      const destIdx = params.length;
+      conditions.push(`(rp.origin ILIKE $${originIdx} OR rp.destination ILIKE $${destIdx})`);
+      orderByClause = `CASE WHEN rp.origin ILIKE $${originIdx} AND rp.destination ILIKE $${destIdx} THEN 0 ELSE 1 END ASC, rp.departure_time ASC, rp.created_at DESC`;
+    } else if (trimmedOrigin.length > 0) {
+      params.push(`%${trimmedOrigin}%`);
+      conditions.push(`rp.origin ILIKE $${params.length}`);
+    } else if (trimmedDestination.length > 0) {
+      params.push(`%${trimmedDestination}%`);
+      conditions.push(`rp.destination ILIKE $${params.length}`);
+    }
+
+    // Optional ?username=<text> filter: case-insensitive match on poster's display name (full_name)
+    if (typeof req.query.username === 'string') {
+      const trimmedUsername = req.query.username.trim();
+      if (trimmedUsername.length > 0) {
+        params.push(`%${trimmedUsername}%`);
+        conditions.push(`u.full_name ILIKE $${params.length}`);
       }
     }
 
@@ -132,11 +166,12 @@ export async function listCommunityRides(
       conditions.push(`rp.departure_time <= $${params.length}`);
     }
 
-    // Build final query: soonest departure first, then newest posts as tie-breaker
+    // Build final query: exact origin+destination matches first (when both given),
+    // then soonest departure first, then newest posts as tie-breaker
     const sql = `
       ${RIDE_FEED_SELECT_SQL}
       WHERE ${conditions.join(' AND ')}
-      ORDER BY rp.departure_time ASC, rp.created_at DESC
+      ORDER BY ${orderByClause}
     `;
     //running the query
     const result = await pool.query<RidePostDto>(sql, params);

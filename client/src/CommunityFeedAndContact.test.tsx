@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { AppRoutes } from './App';
 import RideFeed from './components/RideFeed';
 import ContactShareModal from './components/ContactShareModal';
+import RidePassengersModal from './components/RidePassengersModal';
 import * as ridesApi from './services/ridesReadAndContactApi';
 import type { CommunityDto } from './services/communitiesApi';
 import type { RidePostDto } from './services/ridesReadAndContactApi';
@@ -18,6 +19,9 @@ vi.mock('./services/ridesReadAndContactApi', async (importOriginal) => {
     respondToRide: vi.fn(),
     cancelRideResponse: vi.fn(),
     cancelRidePost: vi.fn(),
+    fetchRidePassengers: vi.fn(),
+    decideRidePassenger: vi.fn(),
+    removeRidePassenger: vi.fn(),
     fetchRideContact: vi.fn(),
   };
 });
@@ -117,10 +121,13 @@ describe('CommunityPage routing & RBAC guard', () => {
     expect(screen.queryByText(/community ride feed/i)).not.toBeInTheDocument();
   });
 
-  it('loads community header and rides for an approved member', async () => {
+  it('loads community header and rides for an approved member without displaying the access code', async () => {
     sessionStorage.setItem('currentUser', JSON.stringify(mockUser));
     sessionStorage.setItem('authToken', 'fake-jwt');
-    vi.mocked(ridesApi.fetchCommunityDetails).mockResolvedValue(mockCommunity);
+    vi.mocked(ridesApi.fetchCommunityDetails).mockResolvedValue({
+      ...mockCommunity,
+      code: null,
+    });
     vi.mocked(ridesApi.fetchCommunityRides).mockResolvedValue([openOfferRide]);
 
     render(
@@ -131,13 +138,66 @@ describe('CommunityPage routing & RBAC guard', () => {
 
     expect(await screen.findByRole('heading', { name: 'com_a' })).toBeInTheDocument();
     expect(screen.getByText('Approved Member')).toBeInTheDocument();
+    expect(screen.queryByText(/access code/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/code_a/i)).not.toBeInTheDocument();
     expect(await screen.findByText(/Technion Gate/i)).toBeInTheDocument();
     expect(ridesApi.fetchCommunityRides).toHaveBeenCalledWith(1, {});
+  });
+
+  it('displays the access code on the community page for community admins', async () => {
+    sessionStorage.setItem('currentUser', JSON.stringify(mockUser));
+    sessionStorage.setItem('authToken', 'fake-jwt');
+    vi.mocked(ridesApi.fetchCommunityDetails).mockResolvedValue({
+      ...mockCommunity,
+      membershipRole: 'admin',
+      code: 'ABCD-1234',
+    });
+    vi.mocked(ridesApi.fetchCommunityRides).mockResolvedValue([]);
+
+    render(
+      <MemoryRouter initialEntries={['/communities/1']}>
+        <AppRoutes />
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByRole('heading', { name: 'com_a' })).toBeInTheDocument();
+    expect(screen.getByText('Community Admin')).toBeInTheDocument();
+    expect(screen.getByText(/Access Code: ABCD-1234/i)).toBeInTheDocument();
+  });
+
+  it('opens the Post a Ride popup modal when clicking Post a Ride and closes on Cancel', async () => {
+    sessionStorage.setItem('currentUser', JSON.stringify(mockUser));
+    sessionStorage.setItem('authToken', 'fake-jwt');
+    vi.mocked(ridesApi.fetchCommunityDetails).mockResolvedValue({
+      ...mockCommunity,
+      code: null,
+    });
+    vi.mocked(ridesApi.fetchCommunityRides).mockResolvedValue([]);
+
+    render(
+      <MemoryRouter initialEntries={['/communities/1']}>
+        <AppRoutes />
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByRole('heading', { name: 'com_a' })).toBeInTheDocument();
+    // Ride post form should not be rendered until the user clicks "Post a Ride"
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /^post a ride$/i }));
+
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toBeInTheDocument();
+    expect(screen.getByLabelText(/request a ride/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/offer a ride/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /^cancel$/i }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });
 
 describe('RideFeed filtering, respond, and cancel actions', () => {
-  it('omits type when "All Rides" is selected and sends ISO-8601 from/to + search', () => {
+  it('omits type when "All Rides" is selected and sends origin, destination, username, and ISO-8601 from/to', () => {
     const onFilterChange = vi.fn();
 
     render(
@@ -152,8 +212,14 @@ describe('RideFeed filtering, respond, and cancel actions', () => {
       />
     );
 
-    fireEvent.change(screen.getByLabelText(/search origin or destination/i), {
+    fireEvent.change(screen.getByLabelText(/search origin/i), {
+      target: { value: '  Technion  ' },
+    });
+    fireEvent.change(screen.getByLabelText(/search destination/i), {
       target: { value: '  Tel Aviv  ' },
+    });
+    fireEvent.change(screen.getByLabelText(/search by username/i), {
+      target: { value: '  Dana  ' },
     });
     fireEvent.change(screen.getByLabelText(/departure from/i), {
       target: { value: '2026-12-30T07:00' },
@@ -166,9 +232,18 @@ describe('RideFeed filtering, respond, and cancel actions', () => {
     expect(onFilterChange).toHaveBeenCalledTimes(1);
     const passed = onFilterChange.mock.calls[0][0] as ridesApi.RideFeedFilters;
     expect(passed.type).toBeUndefined();
-    expect(passed.search).toBe('Tel Aviv');
+    expect(passed.origin).toBe('Technion');
+    expect(passed.destination).toBe('Tel Aviv');
+    expect(passed.username).toBe('Dana');
     expect(passed.from).toBe(new Date('2026-12-30T07:00').toISOString());
     expect(passed.to).toBe(new Date('2026-12-30T10:00').toISOString());
+
+    // Clear filters resets all inputs and calls onFilterChange({})
+    fireEvent.click(screen.getByRole('button', { name: /clear filters/i }));
+    expect(onFilterChange).toHaveBeenLastCalledWith({});
+    expect(screen.getByLabelText(/search origin/i)).toHaveValue('');
+    expect(screen.getByLabelText(/search destination/i)).toHaveValue('');
+    expect(screen.getByLabelText(/search by username/i)).toHaveValue('');
   });
 
   it('sends type="offer" when Ride Offers filter is chosen and rejects from > to client-side', () => {
@@ -210,15 +285,15 @@ describe('RideFeed filtering, respond, and cancel actions', () => {
     );
   });
 
-  it('claims a seat via respondToRide and updates the ride with hasResponded=true', async () => {
+  it('requests a seat via respondToRide and updates the ride with pending myResponseStatus', async () => {
     const onRideUpdated = vi.fn();
     vi.mocked(ridesApi.respondToRide).mockResolvedValue({
       id: 99,
       postId: 10,
       responderId: 2,
-      status: 'accepted',
+      status: 'pending',
       createdAt: '2026-12-28T12:00:00.000Z',
-      seatsAvailable: 1,
+      seatsAvailable: 2,
       postStatus: 'open',
     });
 
@@ -234,15 +309,16 @@ describe('RideFeed filtering, respond, and cancel actions', () => {
       />
     );
 
-    fireEvent.click(screen.getByRole('button', { name: /claim seat/i }));
+    fireEvent.click(screen.getByRole('button', { name: /request seat/i }));
 
     await waitFor(() => {
       expect(ridesApi.respondToRide).toHaveBeenCalledWith(1, 10);
     });
     expect(onRideUpdated).toHaveBeenCalledWith({
       ...openOfferRide,
-      hasResponded: true,
-      seatsAvailable: 1,
+      hasResponded: false,
+      myResponseStatus: 'pending',
+      seatsAvailable: 2,
       status: 'open',
     });
   });
@@ -253,6 +329,7 @@ describe('RideFeed filtering, respond, and cancel actions', () => {
     const respondedOffer: RidePostDto = {
       ...openOfferRide,
       hasResponded: true,
+      myResponseStatus: 'accepted',
       seatsAvailable: 1,
     };
 
@@ -289,6 +366,7 @@ describe('RideFeed filtering, respond, and cancel actions', () => {
     expect(onRideUpdated).toHaveBeenCalledWith({
       ...respondedOffer,
       hasResponded: false,
+      myResponseStatus: 'cancelled',
       seatsAvailable: 2,
       status: 'open',
     });
@@ -317,10 +395,155 @@ describe('RideFeed filtering, respond, and cancel actions', () => {
       />
     );
 
-    fireEvent.click(screen.getByRole('button', { name: /claim seat/i }));
+    fireEvent.click(screen.getByRole('button', { name: /request seat/i }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'This ride post is no longer available.'
+    );
+  });
+
+  it('shows Pending Approval state and hides View Contact Info while a seat request is pending', () => {
+    const pendingOffer: RidePostDto = {
+      ...openOfferRide,
+      hasResponded: false,
+      myResponseStatus: 'pending',
+    };
+
+    render(
+      <RideFeed
+        communityId={1}
+        rides={[pendingOffer]}
+        loading={false}
+        error={null}
+        onFilterChange={vi.fn()}
+        onRideUpdated={vi.fn()}
+        onRideRemoved={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText('Pending Approval')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /cancel request/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /view contact info/i })).not.toBeInTheDocument();
+  });
+
+  it('renders ride offers and requests inside a bounded scrollable feed container', () => {
+    render(
+      <RideFeed
+        communityId={1}
+        rides={[openOfferRide, authorRequestRide]}
+        loading={false}
+        error={null}
+        onFilterChange={vi.fn()}
+        onRideUpdated={vi.fn()}
+        onRideRemoved={vi.fn()}
+      />
+    );
+
+    const scrollContainer = screen.getByTestId('ride-feed-scroll');
+    expect(scrollContainer).toHaveClass('ride-feed-scroll');
+    expect(scrollContainer).toHaveTextContent('Technion Gate');
+    expect(scrollContainer).toHaveTextContent('Haifa Hof HaCarmel');
+  });
+});
+
+describe('RidePassengersModal (Provider Approval, List & Remove)', () => {
+  const providerOffer: RidePostDto = {
+    ...openOfferRide,
+    authorId: 2,
+    authorName: 'Test Student',
+    isAuthor: true,
+    pendingCount: 1,
+    acceptedCount: 1,
+    seatsTotal: 3,
+    seatsAvailable: 2,
+  };
+
+  it('lists pending and accepted passengers, approves pending requests, and removes accepted passengers', async () => {
+    const onRideUpdated = vi.fn();
+
+    vi.mocked(ridesApi.fetchRidePassengers).mockResolvedValue({
+      postId: 10,
+      seatsTotal: 3,
+      seatsAvailable: 2,
+      postStatus: 'open',
+      passengers: [
+        {
+          id: 50,
+          postId: 10,
+          responderId: 7,
+          fullName: 'Pending Passenger',
+          status: 'pending',
+          createdAt: '2026-12-28T11:00:00.000Z',
+        },
+        {
+          id: 51,
+          postId: 10,
+          responderId: 8,
+          fullName: 'Accepted Passenger',
+          status: 'accepted',
+          createdAt: '2026-12-28T10:00:00.000Z',
+        },
+      ],
+    });
+
+    vi.mocked(ridesApi.decideRidePassenger).mockResolvedValue({
+      id: 50,
+      postId: 10,
+      responderId: 7,
+      status: 'accepted',
+      createdAt: '2026-12-28T11:00:00.000Z',
+      seatsAvailable: 1,
+      postStatus: 'open',
+      pendingCount: 0,
+      acceptedCount: 2,
+    });
+
+    vi.mocked(ridesApi.removeRidePassenger).mockResolvedValue({
+      id: 51,
+      postId: 10,
+      responderId: 8,
+      status: 'removed',
+      createdAt: '2026-12-28T10:00:00.000Z',
+      seatsAvailable: 2,
+      postStatus: 'open',
+      pendingCount: 0,
+      acceptedCount: 1,
+    });
+
+    render(
+      <RidePassengersModal
+        communityId={1}
+        post={providerOffer}
+        onRideUpdated={onRideUpdated}
+        onClose={vi.fn()}
+      />
+    );
+
+    expect(await screen.findByText('Pending Passenger')).toBeInTheDocument();
+    expect(screen.getByText('Accepted Passenger')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /^approve$/i }));
+    await waitFor(() => {
+      expect(ridesApi.decideRidePassenger).toHaveBeenCalledWith(1, 10, 50, 'approve');
+    });
+    expect(onRideUpdated).toHaveBeenCalledWith(
+      expect.objectContaining({
+        seatsAvailable: 1,
+        pendingCount: 0,
+        acceptedCount: 2,
+      })
+    );
+
+    const removeButtons = await screen.findAllByRole('button', { name: /^remove$/i });
+    fireEvent.click(removeButtons[1]);
+    await waitFor(() => {
+      expect(ridesApi.removeRidePassenger).toHaveBeenCalledWith(1, 10, 51);
+    });
+    expect(onRideUpdated).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        seatsAvailable: 2,
+        acceptedCount: 1,
+      })
     );
   });
 });

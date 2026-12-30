@@ -84,11 +84,13 @@ describe('Communities read endpoints (GET /api/communities & GET /api/communitie
 
       expect(comA).toBeDefined();
       expect(comA?.name).toBe('com_a');
+      expect(comA?.code).toBeNull();
       expect(comA?.membershipStatus).toBe('none');
       expect(comA?.membershipRole).toBeNull();
 
       expect(comB).toBeDefined();
       expect(comB?.name).toBe('com_b');
+      expect(comB?.code).toBeNull();
       expect(comB?.membershipStatus).toBe('none');
       expect(comB?.membershipRole).toBeNull();
     });
@@ -106,9 +108,11 @@ describe('Communities read endpoints (GET /api/communities & GET /api/communitie
 
       expect(comA?.membershipStatus).toBe('approved');
       expect(comA?.membershipRole).toBe('admin');
+      expect(comA?.code).toBe('code_a');
 
       expect(comB?.membershipStatus).toBe('none');
       expect(comB?.membershipRole).toBeNull();
+      expect(comB?.code).toBeNull();
     });
 
     it('reflects "pending" status for com_a after the user submits a join request', async () => {
@@ -169,7 +173,7 @@ describe('Communities read endpoints (GET /api/communities & GET /api/communitie
       expect(nonMemberRes.status).toBe(403);
     });
 
-    it('returns 200 with CommunityDto for an approved member (Test Admin on com_a)', async () => {
+    it('returns 200 with CommunityDto including code for an approved admin (Test Admin on com_a)', async () => {
       const res = await request(app)
         .get(`/api/communities/${comAId}`)
         .set('Authorization', `Bearer ${adminToken}`);
@@ -177,8 +181,26 @@ describe('Communities read endpoints (GET /api/communities & GET /api/communitie
       expect(res.status).toBe(200);
       expect(res.body.id).toBe(comAId);
       expect(res.body.name).toBe('com_a');
+      expect(res.body.code).toBe('code_a');
       expect(res.body.membershipStatus).toBe('approved');
       expect(res.body.membershipRole).toBe('admin');
+    });
+
+    it('hides code (returns null) for an approved non-admin member on GET /api/communities/:id', async () => {
+      await pool.query(
+        `UPDATE community_memberships SET status = 'approved' WHERE user_id = $1 AND community_id = $2`,
+        [testUserId, comAId]
+      );
+
+      const res = await request(app)
+        .get(`/api/communities/${comAId}`)
+        .set('Authorization', `Bearer ${userToken}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.id).toBe(comAId);
+      expect(res.body.membershipStatus).toBe('approved');
+      expect(res.body.membershipRole).toBe('member');
+      expect(res.body.code).toBeNull();
     });
   });
 });

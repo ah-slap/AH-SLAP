@@ -8,6 +8,7 @@ import {
   type RidePostType,
 } from '../services/ridesReadAndContactApi';
 import ContactShareModal from './ContactShareModal';
+import RidePassengersModal from './RidePassengersModal';
 
 export interface RideFeedProps {
   communityId: number;
@@ -37,7 +38,9 @@ export default function RideFeed({
   onRideRemoved,
 }: RideFeedProps) {
   const [typeFilter, setTypeFilter] = useState<'' | RidePostType>('');
-  const [searchFilter, setSearchFilter] = useState('');
+  const [originFilter, setOriginFilter] = useState('');
+  const [destinationFilter, setDestinationFilter] = useState('');
+  const [usernameFilter, setUsernameFilter] = useState('');
   const [fromFilter, setFromFilter] = useState('');
   const [toFilter, setToFilter] = useState('');
   const [filterError, setFilterError] = useState<string | null>(null);
@@ -45,6 +48,7 @@ export default function RideFeed({
   const [actionError, setActionError] = useState<string | null>(null);
   const [busyPostId, setBusyPostId] = useState<number | null>(null);
   const [activeContactPost, setActiveContactPost] = useState<RidePostDto | null>(null);
+  const [activePassengersPost, setActivePassengersPost] = useState<RidePostDto | null>(null);
 
   const handleApplyFilters = (e: FormEvent) => {
     e.preventDefault();
@@ -80,8 +84,14 @@ export default function RideFeed({
     if (typeFilter === 'offer' || typeFilter === 'request') {
       filters.type = typeFilter;
     }
-    if (searchFilter.trim() !== '') {
-      filters.search = searchFilter.trim();
+    if (originFilter.trim() !== '') {
+      filters.origin = originFilter.trim();
+    }
+    if (destinationFilter.trim() !== '') {
+      filters.destination = destinationFilter.trim();
+    }
+    if (usernameFilter.trim() !== '') {
+      filters.username = usernameFilter.trim();
     }
     if (fromIso) {
       filters.from = fromIso;
@@ -95,7 +105,9 @@ export default function RideFeed({
 
   const handleClearFilters = () => {
     setTypeFilter('');
-    setSearchFilter('');
+    setOriginFilter('');
+    setDestinationFilter('');
+    setUsernameFilter('');
     setFromFilter('');
     setToFilter('');
     setFilterError(null);
@@ -109,7 +121,8 @@ export default function RideFeed({
       const result = await respondToRide(communityId, ride.id);
       onRideUpdated({
         ...ride,
-        hasResponded: true,
+        hasResponded: result.status === 'accepted',
+        myResponseStatus: result.status,
         seatsAvailable: result.seatsAvailable,
         status: result.postStatus,
       });
@@ -128,6 +141,7 @@ export default function RideFeed({
       onRideUpdated({
         ...ride,
         hasResponded: false,
+        myResponseStatus: result.status,
         seatsAvailable: result.seatsAvailable,
         status: result.postStatus,
       });
@@ -159,6 +173,26 @@ export default function RideFeed({
 
       <form onSubmit={handleApplyFilters} aria-label="Filter community rides">
         <div className="filter-bar">
+          <input
+            type="text"
+            aria-label="Search origin"
+            className="filter-input"
+            placeholder="Origin (e.g. Haifa)..."
+            value={originFilter}
+            onChange={(e) => setOriginFilter(e.target.value)}
+          />
+
+          <input
+            type="text"
+            aria-label="Search destination"
+            className="filter-input"
+            placeholder="Destination (e.g. Technion)..."
+            value={destinationFilter}
+            onChange={(e) => setDestinationFilter(e.target.value)}
+          />
+        </div>
+
+        <div className="filter-bar">
           <select
             aria-label="Filter by ride type"
             className="filter-input"
@@ -173,11 +207,11 @@ export default function RideFeed({
 
           <input
             type="text"
-            aria-label="Search origin or destination"
+            aria-label="Search by username"
             className="filter-input"
-            placeholder="Search origin or destination..."
-            value={searchFilter}
-            onChange={(e) => setSearchFilter(e.target.value)}
+            placeholder="Search by username..."
+            value={usernameFilter}
+            onChange={(e) => setUsernameFilter(e.target.value)}
           />
         </div>
 
@@ -242,13 +276,26 @@ export default function RideFeed({
       ) : rides.length === 0 ? (
         <p>No rides match your current filters.</p>
       ) : (
-        <ul className="communities-list">
+        <div className="ride-feed-scroll" data-testid="ride-feed-scroll">
+          <ul className="communities-list">
           {rides.map((ride) => {
             const isBusy = busyPostId === ride.id;
             const isCancelled = ride.status === 'cancelled';
+            const myStatus =
+              ride.myResponseStatus ?? (ride.hasResponded ? 'accepted' : null);
+            const isPending = myStatus === 'pending';
+            const isAccepted = myStatus === 'accepted';
+            const isDeclined = myStatus === 'declined';
+            const isRemoved = myStatus === 'removed';
+            const pendingCount = ride.pendingCount ?? 0;
+            const acceptedCount =
+              ride.acceptedCount ?? Math.max(0, ride.seatsTotal - ride.seatsAvailable);
             const canRespond =
               !ride.isAuthor &&
-              !ride.hasResponded &&
+              !isPending &&
+              !isAccepted &&
+              !isDeclined &&
+              !isRemoved &&
               ride.status === 'open' &&
               (ride.postType === 'request' || ride.seatsAvailable > 0);
 
@@ -317,14 +364,28 @@ export default function RideFeed({
                     gap: '0.5rem',
                     marginTop: '0.75rem',
                     flexWrap: 'wrap',
+                    alignItems: 'center',
                   }}
                 >
                   {ride.isAuthor && !isCancelled && (
                     <>
+                      {ride.postType === 'offer' && (
+                        <button
+                          type="button"
+                          className="primary-btn"
+                          style={{ width: 'auto', marginTop: 0 }}
+                          disabled={isBusy}
+                          onClick={() => setActivePassengersPost(ride)}
+                        >
+                          {pendingCount > 0
+                            ? `Manage Passengers (${pendingCount} pending)`
+                            : `Manage Passengers (${acceptedCount}/${ride.seatsTotal})`}
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="primary-btn"
-                        style={{ width: 'auto' }}
+                        style={{ width: 'auto', marginTop: 0 }}
                         disabled={isBusy}
                         onClick={() => setActiveContactPost(ride)}
                       >
@@ -341,12 +402,12 @@ export default function RideFeed({
                     </>
                   )}
 
-                  {!ride.isAuthor && ride.hasResponded && !isCancelled && (
+                  {!ride.isAuthor && isAccepted && !isCancelled && (
                     <>
                       <button
                         type="button"
                         className="primary-btn"
-                        style={{ width: 'auto' }}
+                        style={{ width: 'auto', marginTop: 0 }}
                         disabled={isBusy}
                         onClick={() => setActiveContactPost(ride)}
                       >
@@ -363,40 +424,68 @@ export default function RideFeed({
                     </>
                   )}
 
+                  {!ride.isAuthor && isPending && !isCancelled && (
+                    <>
+                      <span className="status-badge badge-pending">
+                        Pending Approval
+                      </span>
+                      <button
+                        type="button"
+                        className="secondary-btn"
+                        disabled={isBusy}
+                        onClick={() => void handleCancelResponse(ride)}
+                      >
+                        {isBusy ? 'Cancelling...' : 'Cancel Request'}
+                      </button>
+                    </>
+                  )}
+
+                  {!ride.isAuthor && (isDeclined || isRemoved) && !isCancelled && (
+                    <button type="button" className="secondary-btn" disabled>
+                      {isDeclined ? 'Request Declined' : 'Removed by Driver'}
+                    </button>
+                  )}
+
                   {canRespond && (
                     <button
                       type="button"
                       className="primary-btn"
-                      style={{ width: 'auto' }}
+                      style={{ width: 'auto', marginTop: 0 }}
                       disabled={isBusy}
                       onClick={() => void handleRespond(ride)}
                     >
                       {isBusy
                         ? 'Submitting...'
                         : ride.postType === 'offer'
-                          ? 'Claim Seat'
+                          ? 'Request Seat'
                           : 'Offer to Drive'}
                     </button>
                   )}
 
-                  {!ride.isAuthor && !ride.hasResponded && !canRespond && (
-                    <button
-                      type="button"
-                      className="secondary-btn"
-                      disabled
-                    >
-                      {isCancelled
-                        ? 'Cancelled'
-                        : ride.postType === 'offer' && ride.seatsAvailable <= 0
-                          ? 'Full'
-                          : 'Matched'}
-                    </button>
-                  )}
+                  {!ride.isAuthor &&
+                    !isAccepted &&
+                    !isPending &&
+                    !isDeclined &&
+                    !isRemoved &&
+                    !canRespond && (
+                      <button
+                        type="button"
+                        className="secondary-btn"
+                        disabled
+                      >
+                        {isCancelled
+                          ? 'Cancelled'
+                          : ride.postType === 'offer' && ride.seatsAvailable <= 0
+                            ? 'Full'
+                            : 'Matched'}
+                      </button>
+                    )}
                 </div>
               </li>
             );
           })}
-        </ul>
+          </ul>
+        </div>
       )}
 
       {activeContactPost && (
@@ -404,6 +493,17 @@ export default function RideFeed({
           communityId={communityId}
           post={activeContactPost}
           onClose={() => setActiveContactPost(null)}
+        />
+      )}
+
+      {activePassengersPost && (
+        <RidePassengersModal
+          communityId={communityId}
+          post={
+            rides.find((r) => r.id === activePassengersPost.id) ?? activePassengersPost
+          }
+          onRideUpdated={onRideUpdated}
+          onClose={() => setActivePassengersPost(null)}
         />
       )}
     </section>

@@ -8,7 +8,7 @@ export interface CommunityDto {
     id: number;
     name: string;
     description: string;
-    code: string;
+    code: string | null;
     membershipStatus: MembershipStatus;
     membershipRole: MembershipRole | null;
     createdAt: string;

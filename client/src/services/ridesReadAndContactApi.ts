@@ -3,7 +3,7 @@ import type { CommunityDto } from './communitiesApi';
 
 export type RidePostType = 'request' | 'offer';
 export type RidePostStatus = 'open' | 'matched' | 'cancelled';
-export type RideResponseStatus = 'accepted' | 'cancelled';
+export type RideResponseStatus = 'pending' | 'accepted' | 'declined' | 'removed' | 'cancelled';
 
 export interface RidePostDto {
   id: number;
@@ -21,10 +21,16 @@ export interface RidePostDto {
   createdAt: string;
   isAuthor: boolean;
   hasResponded: boolean;
+  myResponseStatus?: RideResponseStatus | null;
+  pendingCount?: number;
+  acceptedCount?: number;
 }
 
 export interface RideFeedFilters {
   type?: RidePostType;
+  origin?: string;
+  destination?: string;
+  username?: string;
   search?: string;
   from?: string;
   to?: string;
@@ -38,6 +44,28 @@ export interface RideResponseActionResult {
   createdAt: string;
   seatsAvailable: number;
   postStatus: RidePostStatus;
+}
+
+export interface RidePassengerDto {
+  id: number;
+  postId: number;
+  responderId: number;
+  fullName: string;
+  status: 'pending' | 'accepted';
+  createdAt: string;
+}
+
+export interface RidePassengersResponse {
+  postId: number;
+  seatsTotal: number;
+  seatsAvailable: number;
+  postStatus: RidePostStatus;
+  passengers: RidePassengerDto[];
+}
+
+export interface RidePassengerActionResult extends RideResponseActionResult {
+  pendingCount: number;
+  acceptedCount: number;
 }
 
 export interface ContactPersonDto {
@@ -102,6 +130,15 @@ export async function fetchCommunityRides(
 
   if (filters?.type === 'request' || filters?.type === 'offer') {
     params.set('type', filters.type);
+  }
+  if (filters?.origin && filters.origin.trim() !== '') {
+    params.set('origin', filters.origin.trim());
+  }
+  if (filters?.destination && filters.destination.trim() !== '') {
+    params.set('destination', filters.destination.trim());
+  }
+  if (filters?.username && filters.username.trim() !== '') {
+    params.set('username', filters.username.trim());
   }
   if (filters?.search && filters.search.trim() !== '') {
     params.set('search', filters.search.trim());
@@ -216,6 +253,79 @@ export async function cancelRidePost(
   }
 
   return (await res.json()) as RidePostDto;
+}
+
+/**
+ * Fetches pending and accepted passengers for a ride post (author-only).
+ */
+export async function fetchRidePassengers(
+  communityId: number,
+  postId: number
+): Promise<RidePassengersResponse> {
+  const res = await fetch(`/api/communities/${communityId}/rides/${postId}/passengers`, {
+    headers: {
+      ...getAuthHeaders(),
+    },
+  });
+
+  if (!res.ok) {
+    throw await parseError(res, 'Failed to load passengers.');
+  }
+
+  return (await res.json()) as RidePassengersResponse;
+}
+
+/**
+ * Approves or declines a pending passenger request (author-only).
+ */
+export async function decideRidePassenger(
+  communityId: number,
+  postId: number,
+  responseId: number,
+  decision: 'approve' | 'decline'
+): Promise<RidePassengerActionResult> {
+  const res = await fetch(
+    `/api/communities/${communityId}/rides/${postId}/passengers/${responseId}`,
+    {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        ...getAuthHeaders(),
+      },
+      body: JSON.stringify({ decision }),
+    }
+  );
+
+  if (!res.ok) {
+    throw await parseError(res, `Failed to ${decision} passenger.`);
+  }
+
+  return (await res.json()) as RidePassengerActionResult;
+}
+
+/**
+ * Removes an accepted passenger from a ride post (author-only), freeing their seat.
+ */
+export async function removeRidePassenger(
+  communityId: number,
+  postId: number,
+  responseId: number
+): Promise<RidePassengerActionResult> {
+  const res = await fetch(
+    `/api/communities/${communityId}/rides/${postId}/passengers/${responseId}`,
+    {
+      method: 'DELETE',
+      headers: {
+        ...getAuthHeaders(),
+      },
+    }
+  );
+
+  if (!res.ok) {
+    throw await parseError(res, 'Failed to remove passenger.');
+  }
+
+  return (await res.json()) as RidePassengerActionResult;
 }
 
 /**

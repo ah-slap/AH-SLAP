@@ -104,10 +104,18 @@ CREATE TABLE IF NOT EXISTS ride_responses (
     id SERIAL PRIMARY KEY,
     post_id INTEGER NOT NULL REFERENCES ride_posts(id) ON DELETE CASCADE,
     responder_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    status VARCHAR(20) NOT NULL DEFAULT 'accepted' CHECK (status IN ('accepted', 'cancelled')),
+    status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'declined', 'removed', 'cancelled')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE (post_id, responder_id)
 );
+
+DO $$
+BEGIN
+    ALTER TABLE ride_responses DROP CONSTRAINT IF EXISTS ride_responses_status_check;
+    ALTER TABLE ride_responses
+        ADD CONSTRAINT ride_responses_status_check
+        CHECK (status IN ('pending', 'accepted', 'declined', 'removed', 'cancelled'));
+END $$;
 
 CREATE INDEX IF NOT EXISTS idx_ride_posts_community_departure
     ON ride_posts (community_id, departure_time);

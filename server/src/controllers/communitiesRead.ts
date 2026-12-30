@@ -24,7 +24,10 @@ export async function listCommunities(
          c.id,
          c.name,
          c.description,
-         c.code,
+         CASE
+           WHEN cm.role = 'admin' AND cm.status = 'approved' THEN c.code
+           ELSE NULL
+         END AS code,
          COALESCE(cm.status, 'none') AS "membershipStatus",
          cm.role AS "membershipRole",
          c.created_at AS "createdAt"
@@ -69,7 +72,10 @@ export async function getCommunityDetails(
          c.id,
          c.name,
          c.description,
-         c.code,
+         CASE
+           WHEN cm.role = 'admin' AND cm.status = 'approved' THEN c.code
+           ELSE NULL
+         END AS code,
          COALESCE(cm.status, 'none') AS "membershipStatus",
          cm.role AS "membershipRole",
          c.created_at AS "createdAt"

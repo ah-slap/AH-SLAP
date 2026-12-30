@@ -10,7 +10,6 @@ export interface CreateCommunityModalProps {
 
 interface FieldErrors {
   name?: string;
-  code?: string;
 }
 
 function updateStoredUserAsAdmin(
@@ -49,7 +48,6 @@ export default function CreateCommunityModal({
   onCreated,
 }: CreateCommunityModalProps) {
   const [name, setName] = useState('');
-  const [code, setCode] = useState('');
   const [description, setDescription] = useState('');
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -77,9 +75,6 @@ export default function CreateCommunityModal({
     if (!name.trim()) {
       errors.name = 'Community name is required';
     }
-    if (!code.trim()) {
-      errors.code = 'Community code is required';
-    }
     return errors;
   };
 
@@ -97,7 +92,6 @@ export default function CreateCommunityModal({
     try {
       const result = await createCommunity({
         name: name.trim(),
-        code: code.trim(),
         description: description.trim(),
       });
 
@@ -114,7 +108,6 @@ export default function CreateCommunityModal({
       );
 
       setName('');
-      setCode('');
       setDescription('');
       setFieldErrors({});
       onCreated(createdCommunity, updatedUser);
@@ -202,25 +195,9 @@ export default function CreateCommunityModal({
             {fieldErrors.name && <p className="error-text">{fieldErrors.name}</p>}
           </div>
 
-          <div className="form-group">
-            <label htmlFor="create-community-code">Code</label>
-            <input
-              id="create-community-code"
-              name="code"
-              type="text"
-              value={code}
-              disabled={submitting}
-              className={fieldErrors.code ? 'input-error' : undefined}
-              placeholder="e.g. TECH-NORTH"
-              onChange={(e) => {
-                setCode(e.target.value);
-                if (fieldErrors.code) {
-                  setFieldErrors((prev) => ({ ...prev, code: undefined }));
-                }
-              }}
-            />
-            {fieldErrors.code && <p className="error-text">{fieldErrors.code}</p>}
-          </div>
+          <p style={{ margin: '0 0 1rem', fontSize: '0.85rem', color: '#475569' }}>
+            An access code will be generated automatically and visible to community admins.
+          </p>
 
           <div className="form-group">
             <label htmlFor="create-community-description">Description (optional)</label>
