@@ -360,7 +360,7 @@ describe('GET /api/communities/:id/rides/:postId/contact (US 11)', () => {
     expect(res.status).toBe(403);
   });
 
-  it('enforces exclusive contact access across the full POST /respond -> GET /contact -> DELETE /respond -> re-respond HTTP lifecycle', async () => {
+  it('enforces exclusive contact access across the full POST /respond -> provider approve -> GET /contact -> DELETE /respond -> re-request & approve HTTP lifecycle', async () => {
     // Seed a fresh 2-seat open offer so this lifecycle test is isolated from earlier fixtures
     const lifecyclePostRes = await pool.query<{ id: number }>(
       `INSERT INTO ride_posts
@@ -374,6 +374,7 @@ describe('GET /api/communities/:id/rides/:postId/contact (US 11)', () => {
     createdPostIds.push(lifecyclePostId);
 
     const respondUrl = `/api/communities/${comAId}/rides/${lifecyclePostId}/respond`;
+    const passengersUrl = `/api/communities/${comAId}/rides/${lifecyclePostId}/passengers`;
     const contactUrl = `/api/communities/${comAId}/rides/${lifecyclePostId}/contact`;
 
     // 1. Before anyone responds: author gets 200 with [], responder1 and bystander get 403
@@ -393,13 +394,28 @@ describe('GET /api/communities/:id/rides/:postId/contact (US 11)', () => {
       .set('Authorization', `Bearer ${bystander.token}`);
     expect(initialBystanderContact.status).toBe(403);
 
-    // 2. responder1 claims seat 1 of 2 (post stays 'open') -> author & responder1 get 200, bystander still gets 403
+    // 2. responder1 requests seat 1 of 2 -> status 'pending'; contact stays 403 until provider approves
     const resp1Join = await request(app)
       .post(respondUrl)
       .set('Authorization', `Bearer ${responder1.token}`);
     expect(resp1Join.status).toBe(201);
-    expect(resp1Join.body.seatsAvailable).toBe(1);
+    expect(resp1Join.body.status).toBe('pending');
+    expect(resp1Join.body.seatsAvailable).toBe(2);
     expect(resp1Join.body.postStatus).toBe('open');
+
+    const resp1WhilePending = await request(app)
+      .get(contactUrl)
+      .set('Authorization', `Bearer ${responder1.token}`);
+    expect(resp1WhilePending.status).toBe(403);
+
+    // Provider approves responder1 -> seat decrements to 1, contact opens for author & responder1
+    const resp1Approve = await request(app)
+      .patch(`${passengersUrl}/${resp1Join.body.id}`)
+      .set('Authorization', `Bearer ${author.token}`)
+      .send({ decision: 'approve' });
+    expect(resp1Approve.status).toBe(200);
+    expect(resp1Approve.body.seatsAvailable).toBe(1);
+    expect(resp1Approve.body.postStatus).toBe('open');
 
     const authorAfterOne = await request(app)
       .get(contactUrl)
@@ -423,13 +439,20 @@ describe('GET /api/communities/:id/rides/:postId/contact (US 11)', () => {
       .set('Authorization', `Bearer ${bystander.token}`);
     expect(bystanderAfterJoin.status).toBe(403);
 
-    // 3. responder2 claims seat 2 of 2 (post becomes 'matched') -> author sees both, each responder sees only themselves
+    // 3. responder2 requests and is approved for seat 2 of 2 (post becomes 'matched') -> author sees both, each responder sees only themselves
     const resp2Join = await request(app)
       .post(respondUrl)
       .set('Authorization', `Bearer ${responder2.token}`);
     expect(resp2Join.status).toBe(201);
-    expect(resp2Join.body.seatsAvailable).toBe(0);
-    expect(resp2Join.body.postStatus).toBe('matched');
+    expect(resp2Join.body.status).toBe('pending');
+
+    const resp2Approve = await request(app)
+      .patch(`${passengersUrl}/${resp2Join.body.id}`)
+      .set('Authorization', `Bearer ${author.token}`)
+      .send({ decision: 'approve' });
+    expect(resp2Approve.status).toBe(200);
+    expect(resp2Approve.body.seatsAvailable).toBe(0);
+    expect(resp2Approve.body.postStatus).toBe('matched');
 
     const authorAfterTwo = await request(app)
       .get(contactUrl)
@@ -470,12 +493,19 @@ describe('GET /api/communities/:id/rides/:postId/contact (US 11)', () => {
       responder2.id,
     ]);
 
-    // 5. responder1 re-responds -> contact access is restored (200)
+    // 5. responder1 re-requests and is approved -> contact access is restored (200)
     const resp1Rejoin = await request(app)
       .post(respondUrl)
       .set('Authorization', `Bearer ${responder1.token}`);
     expect(resp1Rejoin.status).toBe(201);
-    expect(resp1Rejoin.body.status).toBe('accepted');
+    expect(resp1Rejoin.body.status).toBe('pending');
+
+    const resp1ReApprove = await request(app)
+      .patch(`${passengersUrl}/${resp1Rejoin.body.id}`)
+      .set('Authorization', `Bearer ${author.token}`)
+      .send({ decision: 'approve' });
+    expect(resp1ReApprove.status).toBe(200);
+    expect(resp1ReApprove.body.status).toBe('accepted');
 
     const resp1AfterRejoin = await request(app)
       .get(contactUrl)
@@ -485,5 +515,17 @@ describe('GET /api/communities/:id/rides/:postId/contact (US 11)', () => {
     expect(resp1AfterRejoin.body.responders.map((r: { id: number }) => r.id)).toEqual([
       responder1.id,
     ]);
+
+    // 6. Provider removes responder2 -> responder2 immediately loses contact access (403)
+    const resp2Remove = await request(app)
+      .delete(`${passengersUrl}/${resp2Join.body.id}`)
+      .set('Authorization', `Bearer ${author.token}`);
+    expect(resp2Remove.status).toBe(200);
+    expect(resp2Remove.body.status).toBe('removed');
+
+    const resp2AfterRemoval = await request(app)
+      .get(contactUrl)
+      .set('Authorization', `Bearer ${responder2.token}`);
+    expect(resp2AfterRemoval.status).toBe(403);
   });
 });

@@ -8,6 +8,7 @@ import {
   type RidePostType,
 } from '../services/ridesReadAndContactApi';
 import ContactShareModal from './ContactShareModal';
+import RidePassengersModal from './RidePassengersModal';
 
 export interface RideFeedProps {
   communityId: number;
@@ -47,6 +48,7 @@ export default function RideFeed({
   const [actionError, setActionError] = useState<string | null>(null);
   const [busyPostId, setBusyPostId] = useState<number | null>(null);
   const [activeContactPost, setActiveContactPost] = useState<RidePostDto | null>(null);
+  const [activePassengersPost, setActivePassengersPost] = useState<RidePostDto | null>(null);
 
   const handleApplyFilters = (e: FormEvent) => {
     e.preventDefault();
@@ -119,7 +121,8 @@ export default function RideFeed({
       const result = await respondToRide(communityId, ride.id);
       onRideUpdated({
         ...ride,
-        hasResponded: true,
+        hasResponded: result.status === 'accepted',
+        myResponseStatus: result.status,
         seatsAvailable: result.seatsAvailable,
         status: result.postStatus,
       });
@@ -138,6 +141,7 @@ export default function RideFeed({
       onRideUpdated({
         ...ride,
         hasResponded: false,
+        myResponseStatus: result.status,
         seatsAvailable: result.seatsAvailable,
         status: result.postStatus,
       });
@@ -276,9 +280,21 @@ export default function RideFeed({
           {rides.map((ride) => {
             const isBusy = busyPostId === ride.id;
             const isCancelled = ride.status === 'cancelled';
+            const myStatus =
+              ride.myResponseStatus ?? (ride.hasResponded ? 'accepted' : null);
+            const isPending = myStatus === 'pending';
+            const isAccepted = myStatus === 'accepted';
+            const isDeclined = myStatus === 'declined';
+            const isRemoved = myStatus === 'removed';
+            const pendingCount = ride.pendingCount ?? 0;
+            const acceptedCount =
+              ride.acceptedCount ?? Math.max(0, ride.seatsTotal - ride.seatsAvailable);
             const canRespond =
               !ride.isAuthor &&
-              !ride.hasResponded &&
+              !isPending &&
+              !isAccepted &&
+              !isDeclined &&
+              !isRemoved &&
               ride.status === 'open' &&
               (ride.postType === 'request' || ride.seatsAvailable > 0);
 
@@ -347,14 +363,28 @@ export default function RideFeed({
                     gap: '0.5rem',
                     marginTop: '0.75rem',
                     flexWrap: 'wrap',
+                    alignItems: 'center',
                   }}
                 >
                   {ride.isAuthor && !isCancelled && (
                     <>
+                      {ride.postType === 'offer' && (
+                        <button
+                          type="button"
+                          className="primary-btn"
+                          style={{ width: 'auto', marginTop: 0 }}
+                          disabled={isBusy}
+                          onClick={() => setActivePassengersPost(ride)}
+                        >
+                          {pendingCount > 0
+                            ? `Manage Passengers (${pendingCount} pending)`
+                            : `Manage Passengers (${acceptedCount}/${ride.seatsTotal})`}
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="primary-btn"
-                        style={{ width: 'auto' }}
+                        style={{ width: 'auto', marginTop: 0 }}
                         disabled={isBusy}
                         onClick={() => setActiveContactPost(ride)}
                       >
@@ -371,12 +401,12 @@ export default function RideFeed({
                     </>
                   )}
 
-                  {!ride.isAuthor && ride.hasResponded && !isCancelled && (
+                  {!ride.isAuthor && isAccepted && !isCancelled && (
                     <>
                       <button
                         type="button"
                         className="primary-btn"
-                        style={{ width: 'auto' }}
+                        style={{ width: 'auto', marginTop: 0 }}
                         disabled={isBusy}
                         onClick={() => setActiveContactPost(ride)}
                       >
@@ -393,35 +423,62 @@ export default function RideFeed({
                     </>
                   )}
 
+                  {!ride.isAuthor && isPending && !isCancelled && (
+                    <>
+                      <span className="status-badge badge-pending">
+                        Pending Approval
+                      </span>
+                      <button
+                        type="button"
+                        className="secondary-btn"
+                        disabled={isBusy}
+                        onClick={() => void handleCancelResponse(ride)}
+                      >
+                        {isBusy ? 'Cancelling...' : 'Cancel Request'}
+                      </button>
+                    </>
+                  )}
+
+                  {!ride.isAuthor && (isDeclined || isRemoved) && !isCancelled && (
+                    <button type="button" className="secondary-btn" disabled>
+                      {isDeclined ? 'Request Declined' : 'Removed by Driver'}
+                    </button>
+                  )}
+
                   {canRespond && (
                     <button
                       type="button"
                       className="primary-btn"
-                      style={{ width: 'auto' }}
+                      style={{ width: 'auto', marginTop: 0 }}
                       disabled={isBusy}
                       onClick={() => void handleRespond(ride)}
                     >
                       {isBusy
                         ? 'Submitting...'
                         : ride.postType === 'offer'
-                          ? 'Claim Seat'
+                          ? 'Request Seat'
                           : 'Offer to Drive'}
                     </button>
                   )}
 
-                  {!ride.isAuthor && !ride.hasResponded && !canRespond && (
-                    <button
-                      type="button"
-                      className="secondary-btn"
-                      disabled
-                    >
-                      {isCancelled
-                        ? 'Cancelled'
-                        : ride.postType === 'offer' && ride.seatsAvailable <= 0
-                          ? 'Full'
-                          : 'Matched'}
-                    </button>
-                  )}
+                  {!ride.isAuthor &&
+                    !isAccepted &&
+                    !isPending &&
+                    !isDeclined &&
+                    !isRemoved &&
+                    !canRespond && (
+                      <button
+                        type="button"
+                        className="secondary-btn"
+                        disabled
+                      >
+                        {isCancelled
+                          ? 'Cancelled'
+                          : ride.postType === 'offer' && ride.seatsAvailable <= 0
+                            ? 'Full'
+                            : 'Matched'}
+                      </button>
+                    )}
                 </div>
               </li>
             );
@@ -434,6 +491,17 @@ export default function RideFeed({
           communityId={communityId}
           post={activeContactPost}
           onClose={() => setActiveContactPost(null)}
+        />
+      )}
+
+      {activePassengersPost && (
+        <RidePassengersModal
+          communityId={communityId}
+          post={
+            rides.find((r) => r.id === activePassengersPost.id) ?? activePassengersPost
+          }
+          onRideUpdated={onRideUpdated}
+          onClose={() => setActivePassengersPost(null)}
         />
       )}
     </section>

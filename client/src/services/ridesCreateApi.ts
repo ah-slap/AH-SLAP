@@ -2,6 +2,7 @@ import { getAuthHeaders } from './api';
 
 export type RidePostType = 'request' | 'offer';
 export type RidePostStatus = 'open' | 'matched' | 'cancelled';
+export type RideResponseStatus = 'pending' | 'accepted' | 'declined' | 'removed' | 'cancelled';
 
 export interface RidePostDto {
   id: number;
@@ -19,6 +20,9 @@ export interface RidePostDto {
   createdAt: string;
   isAuthor: boolean;
   hasResponded: boolean;
+  myResponseStatus?: RideResponseStatus | null;
+  pendingCount?: number;
+  acceptedCount?: number;
 }
 
 export interface CreateRidePayload {

@@ -45,6 +45,9 @@ function mapRowToRidePostDto(
     createdAt: new Date(row.created_at).toISOString(),
     isAuthor: row.author_id === currentUserId,
     hasResponded,
+    myResponseStatus: null,
+    pendingCount: 0,
+    acceptedCount: 0,
   };
 }
 

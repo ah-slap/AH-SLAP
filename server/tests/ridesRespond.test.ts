@@ -260,7 +260,7 @@ describe('Ride Responses API (POST & DELETE /api/communities/:id/rides/:postId/r
       expect(res2.status).toBe(409);
     });
 
-    it('decrements seats on a multi-seat offer, rejects duplicate responses with 409, and matches at 0 seats', async () => {
+    it('queues pending seat requests on a multi-seat offer, rejects duplicate pending requests with 409, and decrements seats only upon provider approval', async () => {
       const offerPostId = await insertRidePost({
         communityId: com1Id,
         authorId: author.id,
@@ -269,29 +269,121 @@ describe('Ride Responses API (POST & DELETE /api/communities/:id/rides/:postId/r
         seatsAvailable: 2,
       });
 
-      // First seat claimed -> remains open with 1 seat left
-      const firstClaim = await request(app)
+      // First passenger requests a seat -> pending, seatsAvailable still 2
+      const firstRequest = await request(app)
         .post(`/api/communities/${com1Id}/rides/${offerPostId}/respond`)
         .set('Authorization', `Bearer ${responder1.token}`);
 
-      expect(firstClaim.status).toBe(201);
-      expect(firstClaim.body.seatsAvailable).toBe(1);
-      expect(firstClaim.body.postStatus).toBe('open');
+      expect(firstRequest.status).toBe(201);
+      expect(firstRequest.body.status).toBe('pending');
+      expect(firstRequest.body.seatsAvailable).toBe(2);
+      expect(firstRequest.body.postStatus).toBe('open');
 
-      // Duplicate response by same user -> 409
-      const duplicateClaim = await request(app)
+      // Duplicate request by same user -> 409
+      const duplicateRequest = await request(app)
         .post(`/api/communities/${com1Id}/rides/${offerPostId}/respond`)
         .set('Authorization', `Bearer ${responder1.token}`);
-      expect(duplicateClaim.status).toBe(409);
+      expect(duplicateRequest.status).toBe(409);
 
-      // Second seat claimed -> 0 seats left, post becomes matched
-      const secondClaim = await request(app)
+      // Second passenger requests a seat -> also pending, seatsAvailable still 2
+      const secondRequest = await request(app)
         .post(`/api/communities/${com1Id}/rides/${offerPostId}/respond`)
         .set('Authorization', `Bearer ${responder2.token}`);
 
-      expect(secondClaim.status).toBe(201);
-      expect(secondClaim.body.seatsAvailable).toBe(0);
-      expect(secondClaim.body.postStatus).toBe('matched');
+      expect(secondRequest.status).toBe(201);
+      expect(secondRequest.body.status).toBe('pending');
+      expect(secondRequest.body.seatsAvailable).toBe(2);
+      expect(secondRequest.body.postStatus).toBe('open');
+
+      // Non-author cannot list or approve passengers -> 403
+      const forbiddenList = await request(app)
+        .get(`/api/communities/${com1Id}/rides/${offerPostId}/passengers`)
+        .set('Authorization', `Bearer ${responder1.token}`);
+      expect(forbiddenList.status).toBe(403);
+
+      const forbiddenApprove = await request(app)
+        .patch(`/api/communities/${com1Id}/rides/${offerPostId}/passengers/${firstRequest.body.id}`)
+        .set('Authorization', `Bearer ${responder1.token}`)
+        .send({ decision: 'approve' });
+      expect(forbiddenApprove.status).toBe(403);
+
+      // Provider lists passengers -> sees both pending requests
+      const listRes = await request(app)
+        .get(`/api/communities/${com1Id}/rides/${offerPostId}/passengers`)
+        .set('Authorization', `Bearer ${author.token}`);
+      expect(listRes.status).toBe(200);
+      expect(listRes.body.passengers).toHaveLength(2);
+      expect(listRes.body.passengers.map((p: { status: string }) => p.status)).toEqual([
+        'pending',
+        'pending',
+      ]);
+
+      // Provider approves first passenger -> 1 seat left, still open
+      const approveFirst = await request(app)
+        .patch(`/api/communities/${com1Id}/rides/${offerPostId}/passengers/${firstRequest.body.id}`)
+        .set('Authorization', `Bearer ${author.token}`)
+        .send({ decision: 'approve' });
+      expect(approveFirst.status).toBe(200);
+      expect(approveFirst.body.status).toBe('accepted');
+      expect(approveFirst.body.seatsAvailable).toBe(1);
+      expect(approveFirst.body.postStatus).toBe('open');
+      expect(approveFirst.body.pendingCount).toBe(1);
+      expect(approveFirst.body.acceptedCount).toBe(1);
+
+      // Provider approves second passenger -> 0 seats left, post becomes matched
+      const approveSecond = await request(app)
+        .patch(`/api/communities/${com1Id}/rides/${offerPostId}/passengers/${secondRequest.body.id}`)
+        .set('Authorization', `Bearer ${author.token}`)
+        .send({ decision: 'approve' });
+      expect(approveSecond.status).toBe(200);
+      expect(approveSecond.body.status).toBe('accepted');
+      expect(approveSecond.body.seatsAvailable).toBe(0);
+      expect(approveSecond.body.postStatus).toBe('matched');
+      expect(approveSecond.body.pendingCount).toBe(0);
+      expect(approveSecond.body.acceptedCount).toBe(2);
+
+      // Provider removes first passenger -> seat restored (1), post reopened ('open')
+      const removeFirst = await request(app)
+        .delete(`/api/communities/${com1Id}/rides/${offerPostId}/passengers/${firstRequest.body.id}`)
+        .set('Authorization', `Bearer ${author.token}`);
+      expect(removeFirst.status).toBe(200);
+      expect(removeFirst.body.status).toBe('removed');
+      expect(removeFirst.body.seatsAvailable).toBe(1);
+      expect(removeFirst.body.postStatus).toBe('open');
+      expect(removeFirst.body.acceptedCount).toBe(1);
+
+      // Removed passenger cannot immediately re-request -> 409
+      const reRequestRemoved = await request(app)
+        .post(`/api/communities/${com1Id}/rides/${offerPostId}/respond`)
+        .set('Authorization', `Bearer ${responder1.token}`);
+      expect(reRequestRemoved.status).toBe(409);
+    });
+
+    it('allows provider to decline a pending passenger without changing available seats', async () => {
+      const offerPostId = await insertRidePost({
+        communityId: com1Id,
+        authorId: author.id,
+        postType: 'offer',
+        seatsTotal: 2,
+        seatsAvailable: 2,
+      });
+
+      const reqRes = await request(app)
+        .post(`/api/communities/${com1Id}/rides/${offerPostId}/respond`)
+        .set('Authorization', `Bearer ${responder1.token}`);
+      expect(reqRes.status).toBe(201);
+
+      const declineRes = await request(app)
+        .patch(`/api/communities/${com1Id}/rides/${offerPostId}/passengers/${reqRes.body.id}`)
+        .set('Authorization', `Bearer ${author.token}`)
+        .send({ decision: 'decline' });
+
+      expect(declineRes.status).toBe(200);
+      expect(declineRes.body.status).toBe('declined');
+      expect(declineRes.body.seatsAvailable).toBe(2);
+      expect(declineRes.body.postStatus).toBe('open');
+      expect(declineRes.body.pendingCount).toBe(0);
+      expect(declineRes.body.acceptedCount).toBe(0);
     });
 
     it('returns 409 on POST and DELETE when the ride post is cancelled', async () => {
@@ -332,7 +424,7 @@ describe('Ride Responses API (POST & DELETE /api/communities/:id/rides/:postId/r
       expect(res.status).toBe(404);
     });
 
-    it('cancels response, restores seat, reopens post, and allows the same user to re-respond', async () => {
+    it('cancels pending and accepted responses, restores seat when accepted, and allows re-requesting after self-cancel', async () => {
       const offerPostId = await insertRidePost({
         communityId: com1Id,
         authorId: author.id,
@@ -341,15 +433,41 @@ describe('Ride Responses API (POST & DELETE /api/communities/:id/rides/:postId/r
         seatsAvailable: 1,
       });
 
-      // 1. Claim the single seat -> post becomes matched (0 seats)
-      const claimRes = await request(app)
+      // 1. Request the single seat -> pending (1 seat still available)
+      const reqRes = await request(app)
         .post(`/api/communities/${com1Id}/rides/${offerPostId}/respond`)
         .set('Authorization', `Bearer ${responder1.token}`);
-      expect(claimRes.status).toBe(201);
-      expect(claimRes.body.seatsAvailable).toBe(0);
-      expect(claimRes.body.postStatus).toBe('matched');
+      expect(reqRes.status).toBe(201);
+      expect(reqRes.body.status).toBe('pending');
+      expect(reqRes.body.seatsAvailable).toBe(1);
+      expect(reqRes.body.postStatus).toBe('open');
 
-      // 2. Cancel response -> status becomes 'cancelled', seat restored, post reopened
+      // 2. Cancel while pending -> seat stays 1, status becomes cancelled
+      const cancelPendingRes = await request(app)
+        .delete(`/api/communities/${com1Id}/rides/${offerPostId}/respond`)
+        .set('Authorization', `Bearer ${responder1.token}`);
+      expect(cancelPendingRes.status).toBe(200);
+      expect(cancelPendingRes.body.status).toBe('cancelled');
+      expect(cancelPendingRes.body.seatsAvailable).toBe(1);
+      expect(cancelPendingRes.body.postStatus).toBe('open');
+
+      // 3. Re-request after self-cancel -> pending again, then provider approves -> matched (0 seats)
+      const reReqRes = await request(app)
+        .post(`/api/communities/${com1Id}/rides/${offerPostId}/respond`)
+        .set('Authorization', `Bearer ${responder1.token}`);
+      expect(reReqRes.status).toBe(201);
+      expect(reReqRes.body.status).toBe('pending');
+
+      const approveRes = await request(app)
+        .patch(`/api/communities/${com1Id}/rides/${offerPostId}/passengers/${reReqRes.body.id}`)
+        .set('Authorization', `Bearer ${author.token}`)
+        .send({ decision: 'approve' });
+      expect(approveRes.status).toBe(200);
+      expect(approveRes.body.status).toBe('accepted');
+      expect(approveRes.body.seatsAvailable).toBe(0);
+      expect(approveRes.body.postStatus).toBe('matched');
+
+      // 4. Cancel accepted response -> status becomes 'cancelled', seat restored, post reopened
       const cancelRes = await request(app)
         .delete(`/api/communities/${com1Id}/rides/${offerPostId}/respond`)
         .set('Authorization', `Bearer ${responder1.token}`);
@@ -359,26 +477,16 @@ describe('Ride Responses API (POST & DELETE /api/communities/:id/rides/:postId/r
       expect(cancelRes.body.seatsAvailable).toBe(1);
       expect(cancelRes.body.postStatus).toBe('open');
 
-      // 3. Cancelling a second time returns 404 (no longer 'accepted')
+      // 5. Cancelling a second time returns 404 (no longer active)
       const secondCancelRes = await request(app)
         .delete(`/api/communities/${com1Id}/rides/${offerPostId}/respond`)
         .set('Authorization', `Bearer ${responder1.token}`);
       expect(secondCancelRes.status).toBe(404);
-
-      // 4. Re-respond after cancel succeeds (ON CONFLICT updates row back to 'accepted')
-      const reRespondRes = await request(app)
-        .post(`/api/communities/${com1Id}/rides/${offerPostId}/respond`)
-        .set('Authorization', `Bearer ${responder1.token}`);
-
-      expect(reRespondRes.status).toBe(201);
-      expect(reRespondRes.body.status).toBe('accepted');
-      expect(reRespondRes.body.seatsAvailable).toBe(0);
-      expect(reRespondRes.body.postStatus).toBe('matched');
     });
   });
 
-  describe('Concurrency (transactional seat lock)', () => {
-    it('allows only one responder to claim the last seat under parallel requests (one 201, one 409)', async () => {
+  describe('Concurrency (transactional seat lock on approval)', () => {
+    it('allows only one passenger approval to claim the last seat under parallel requests (one 200, one 409)', async () => {
       const lastSeatOfferId = await insertRidePost({
         communityId: com1Id,
         authorId: author.id,
@@ -387,17 +495,28 @@ describe('Ride Responses API (POST & DELETE /api/communities/:id/rides/:postId/r
         seatsAvailable: 1,
       });
 
+      const reqA = await request(app)
+        .post(`/api/communities/${com1Id}/rides/${lastSeatOfferId}/respond`)
+        .set('Authorization', `Bearer ${responder1.token}`);
+      const reqB = await request(app)
+        .post(`/api/communities/${com1Id}/rides/${lastSeatOfferId}/respond`)
+        .set('Authorization', `Bearer ${responder2.token}`);
+      expect(reqA.status).toBe(201);
+      expect(reqB.status).toBe(201);
+
       const [resA, resB] = await Promise.all([
         request(app)
-          .post(`/api/communities/${com1Id}/rides/${lastSeatOfferId}/respond`)
-          .set('Authorization', `Bearer ${responder1.token}`),
+          .patch(`/api/communities/${com1Id}/rides/${lastSeatOfferId}/passengers/${reqA.body.id}`)
+          .set('Authorization', `Bearer ${author.token}`)
+          .send({ decision: 'approve' }),
         request(app)
-          .post(`/api/communities/${com1Id}/rides/${lastSeatOfferId}/respond`)
-          .set('Authorization', `Bearer ${responder2.token}`),
+          .patch(`/api/communities/${com1Id}/rides/${lastSeatOfferId}/passengers/${reqB.body.id}`)
+          .set('Authorization', `Bearer ${author.token}`)
+          .send({ decision: 'approve' }),
       ]);
 
       const statuses = [resA.status, resB.status].sort((a, b) => a - b);
-      expect(statuses).toEqual([201, 409]);
+      expect(statuses).toEqual([200, 409]);
 
       // Verify DB consistency: 0 seats left, matched status, exactly 1 accepted response
       const postCheck = await pool.query<{ seats_available: number; status: string }>(

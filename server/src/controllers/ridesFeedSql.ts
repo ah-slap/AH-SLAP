@@ -20,7 +20,29 @@ SELECT
     WHERE rr.post_id = rp.id
       AND rr.responder_id = $1
       AND rr.status = 'accepted'
-  ) AS "hasResponded"
+  ) AS "hasResponded",
+  (
+    SELECT rr.status
+    FROM ride_responses rr
+    WHERE rr.post_id = rp.id
+      AND rr.responder_id = $1
+    LIMIT 1
+  ) AS "myResponseStatus",
+  CASE
+    WHEN rp.author_id = $1 THEN (
+      SELECT COUNT(*)::int
+      FROM ride_responses rr
+      WHERE rr.post_id = rp.id
+        AND rr.status = 'pending'
+    )
+    ELSE 0
+  END AS "pendingCount",
+  (
+    SELECT COUNT(*)::int
+    FROM ride_responses rr
+    WHERE rr.post_id = rp.id
+      AND rr.status = 'accepted'
+  ) AS "acceptedCount"
 FROM ride_posts rp
 JOIN users u ON u.id = rp.author_id
 `;

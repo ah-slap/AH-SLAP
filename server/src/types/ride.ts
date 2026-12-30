@@ -1,6 +1,6 @@
 export type RidePostType = 'request' | 'offer';
 export type RidePostStatus = 'open' | 'matched' | 'cancelled';
-export type RideResponseStatus = 'accepted' | 'cancelled';
+export type RideResponseStatus = 'pending' | 'accepted' | 'declined' | 'removed' | 'cancelled';
 
 export interface RidePostDto {
   id: number;
@@ -18,6 +18,9 @@ export interface RidePostDto {
   createdAt: string;
   isAuthor: boolean;
   hasResponded: boolean;
+  myResponseStatus?: RideResponseStatus | null;
+  pendingCount?: number;
+  acceptedCount?: number;
 }
 
 export interface CreateRidePostRequest {
@@ -35,6 +38,30 @@ export interface RideResponseDto {
   responderId: number;
   status: RideResponseStatus;
   createdAt: string;
+}
+
+export interface RidePassengerDto {
+  id: number;
+  postId: number;
+  responderId: number;
+  fullName: string;
+  status: 'pending' | 'accepted';
+  createdAt: string;
+}
+
+export interface RidePassengersResponse {
+  postId: number;
+  seatsTotal: number;
+  seatsAvailable: number;
+  postStatus: RidePostStatus;
+  passengers: RidePassengerDto[];
+}
+
+export interface RidePassengerActionResult extends RideResponseDto {
+  seatsAvailable: number;
+  postStatus: RidePostStatus;
+  pendingCount: number;
+  acceptedCount: number;
 }
 
 export interface ContactPersonDto {
