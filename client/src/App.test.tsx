@@ -129,5 +129,8 @@ describe('Dashboard auth guard', () => {
       </MemoryRouter>
     );
     expect(screen.getByText(/welcome, john doe!/i)).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: /public carpooling communities/i })
+    ).toBeInTheDocument();
   });
 });
